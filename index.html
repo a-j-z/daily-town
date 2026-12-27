@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Daily Town</title>
+<meta name="claude:search" content="Daily Town is a town-building strategy game prototype played one day at a time. You drag around a small grid town with four building plots ringed by resource fields, and tap a tile for details. It has a light daytime look.">
+<link rel="preload" href="assets/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="top"><h1>Daily Town</h1><button type="button" id="help" aria-label="Help">?</button><strong id="day"></strong></div>
+  <div class="daybar" aria-hidden="true"><i id="dayFill"></i></div>
+  <section class="feat" id="feat" aria-label="The Feat"></section>
+  <div id="coach" aria-live="polite"></div>
+</header>
+<main>
+  <div id="map"><div id="town"></div></div>
+  <dialog id="panel" aria-labelledby="panelTitle">
+    <div class="head"><h3 id="panelTitle"></h3></div>
+    <div id="panelText"></div>
+    <div class="foot"><div id="panelActions"></div><button type="button" id="close" aria-label="Close" autofocus>×</button></div>
+    <div id="purse" aria-label="Your resources"></div>
+  </dialog>
+</main>
+<footer id="bar"></footer>
+<dialog id="planBox" aria-labelledby="planTitle">
+  <div class="head"><h3 id="planTitle">Planned for next day</h3></div>
+  <div id="planBody"></div>
+  <div class="forecast"><p id="planWarn" class="lose" aria-live="polite" hidden></p><div id="planRes"></div></div>
+  <nav><button type="button" id="next"><i class=i-sun></i> Next day</button><button type="button" id="planClose" aria-label="Close" autofocus>×</button></nav>
+</dialog>
+<dialog id="helpBox" aria-labelledby="helpTitle">
+  <div class="head"><h3 id="helpTitle">Welcome to Daily Town</h3></div>
+  <div id="helpBody"></div>
+  <nav><button type="button" id="helpStart"></button><button type="button" id="tutorial" autofocus>Play tutorial</button></nav>
+</dialog>
+<dialog id="reportBox" aria-labelledby="reportTitle">
+  <div class="head"><h3 id="reportTitle"></h3></div>
+  <div id="reportBody"></div>
+  <div id="dayTabs"></div>
+  <nav><button type="button" id="older">Previous</button><span id="reportCount"></span><button type="button" id="newer">Next</button><button type="button" id="reportClose" aria-label="Close" autofocus>×</button></nav>
+</dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

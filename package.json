@@ -1,0 +1,8 @@
+{
+  "name": "daily-town",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js"
+  }
+}

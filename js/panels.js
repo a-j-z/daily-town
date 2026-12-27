@@ -1,0 +1,245 @@
+// Building panels, the plan and the daily reports.
+import { CONFIG } from "./config.js";
+import { TILES, produced, storageCap, times, rankFor, population, typeOf, isFeat, unit, maxLevel, soldierCost, queued, totalCost, available, checkUpgrade, checkTrain } from "./rules.js";
+import { $, RESOURCES, ART, state, orders, reports } from "./shared.js";
+import { render, place } from "./town.js";
+
+export let selected;   // id of the tile whose panel is open
+const costText = cost => Object.entries(cost)
+  .map(([r, n]) => `${RESOURCES[r][0]} ${n} ${r}`).join(", ");
+
+function detail(t) {
+  const level = state.levels[t.id];
+  if (t.makes) return `Makes ${produced(level)} ${t.makes} a day`;
+  if (t.type === "storage") return `Holds ${storageCap(level)} of each resource`;
+  if (t.type === "townCenter") return `Other buildings can reach level ${level + CONFIG.levelsAboveTownCenter}`;
+  if (isFeat(t)) return featHtml();
+  return armyHtml(level);
+}
+
+function featHtml() {
+  const built = state.levels.featSite, target = built + queued(orders, "featSite");
+  return `<p class="step">Finish all ${CONFIG.featStages.length} stages by the end of day ${CONFIG.days}.</p>` + CONFIG.featStages.map((cost, i) => {
+    let need = 1;
+    while (storageCap(need) < Math.max(...Object.values(cost))) need++;
+    return `<p><strong>Stage ${i + 1}</strong> ${i < built ? "✅ Built" : i < target ? "<i class=i-hammer></i> Planned" : ""}<br>${costText(cost)}${need > 1 ? `. Needs storage level ${need}` : ""}</p>`;
+  }).join("");
+}
+
+// ---------- Cards and tables, shared by the plan, reports and panels ----------
+const card = (look, title, body, button = "") =>
+  `<div class="card ${look}"><div class="cardHead"><span>${title}</span>${button}</div>${body}</div>`;
+const cells = row => row.map(c => `<td>${c}</td>`).join("");
+const table = (head, rows, total) => `<table>${head.length ? `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` : ""}
+  ${rows.map(r => `<tr>${cells(r)}</tr>`).join("")}${total ? `<tr class="total">${cells(total)}</tr>` : ""}</table>`;
+const resourceName = r => `${RESOURCES[r][0]} ${RESOURCES[r][1]}`;
+const costTable = (title, cost) => table([title, "Amount"], Object.entries(cost).map(([r, n]) => [resourceName(r), n]));
+const lookOf = t => t.makes ? "field" : "build";
+
+function changeTable(t, from, to) {
+  const both = (label, value) => [label, value(from), value(to)];
+  const rows = [];
+  if (t.makes) rows.push(both(`${RESOURCES[t.makes][1]} per day`, produced));
+  else if (t.type === "storage") rows.push(both("Storage per resource", storageCap));
+  else if (t.type === "townCenter") rows.push(both("Level limit for others", l => l + CONFIG.levelsAboveTownCenter));
+  else if (t.type === "barracks") Object.keys(CONFIG.soldier.cost)
+    .forEach(r => rows.push(both(`${RESOURCES[r][1]} per soldier`, l => soldierCost(l)[r])));
+  else rows.push(both("Feat stages", l => l));
+  rows.push(both(`Population (${CONFIG.populationUpkeep} grain each)`, l => l));
+  return table(["Changes", "Before", "After"], rows);
+}
+
+function upgradeCard(id, from, to, cancel) {
+  const t = typeOf(id);
+  return card(lookOf(t), `<img class="thumb" src="${ART[isFeat(t) ? "feat" + to : t.type]}" alt="">${t.name}: ${unit(t)} ${from} → ${to}`,
+    changeTable(t, from, to) + costTable("Resources spent", totalCost(t, from, to)),
+    cancel ? `<button type="button" data-cancel="${id}" aria-label="Cancel ${t.name} ${unit(t)} ${to}">✕</button>` : "");
+}
+
+function armyCard(a, cancel) {
+  if (!a.trained && !a.deserted) return "";
+  const { upkeep } = CONFIG.soldier;
+  return card("troops", `<i class=i-soldier></i>Soldiers: ${a.before} → ${a.after}`,
+    table(["Changes", "Before", "After"], [["Soldiers", a.before, a.after], ["Grain they eat a day", a.before * upkeep, a.after * upkeep]])
+    + (a.trained ? costTable("Resources spent", a.cost) : "")
+    + (a.deserted ? `<p class="warn">${a.deserted} left: not enough grain</p>` : ""),
+    cancel && a.trained ? `<button type="button" data-train="-1" aria-label="Cancel 1 soldier">✕</button>` : "");
+}
+
+function resourceCard(r, army) {
+  const units = army.cost[r.res] || 0;
+  const minus = (label, n) => n ? [[label, `−${n}`]] : [];
+  return card("amount", resourceName(r.res), table([], [
+    ["Starting amount", r.before],
+    ...minus("Population upkeep", r.popAte),
+    ...minus("Unit upkeep", r.eaten),
+    ...minus("Spent on upgrades", r.spent - units),
+    ...minus("Spent on units", units),
+    ["Production", `+${r.made}`],
+    ...minus(`<span class="warn">Lost, storage full</span>`, r.lost)
+  ], ["Total", r.after]));
+}
+
+const dayCards = (report, planning) =>
+  (report.finished.map(f => upgradeCard(f.id, f.from, f.level, planning)).join("") + armyCard(report.army, planning)
+    || `<p>${planning ? "Nothing planned yet. Tap a building or field to upgrade it, the barracks to train soldiers or the empty plot to build the Feat." : "No upgrades or training this day."}</p>`)
+  + "<hr>" + (planning ? `<h3 class="resTitle">Resources for tomorrow</h3>` : "") + report.resources.map(r => resourceCard(r, report.army)).join("");
+
+function rankHtml(done, soldiers) {
+  const mine = rankFor(done, soldiers);
+  const rows = [...CONFIG.ranks.map(r => [r.rank, "Completed", r.soldiers ? `${r.soldiers} or more` : "Any"]),
+    ["F", "Not completed", "Any"]];
+  return `<div class="rank rank${mine}"><small>Your rank</small><b>${mine}</b></div>
+    <table class="ranks"><tr><th>Rank</th><th>Feat</th><th>Soldiers</th></tr>${rows.map(r =>
+      `<tr class="${r[0] === mine ? "you" : ""}"><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</table>`;
+}
+
+function summaryHtml() {
+  const built = state.levels.featSite, all = CONFIG.featStages.length;
+  return `<div class="summary"><img class="trophy" src="${ART["feat" + built]}" alt=""><h3>${built === all ? "You built the Feat!" : "The Feat is unfinished"}</h3>
+    <p class="score">Feat stages: ${built} of ${all}<br>Soldiers: ${state.soldiers}</p>
+    ${rankHtml(built === all, state.soldiers)}
+    <button type="button" class="act" id="again">Play again</button></div>`;
+}
+
+// ---------- Building and field panel ----------
+function panelCards(t) {
+  const level = state.levels[t.id], target = level + queued(orders, t.id);
+  const { cost, maxed } = checkUpgrade(state, orders, t.id);
+  return (target > level ? upgradeCard(t.id, level, target, true) : "")
+    + (maxed ? "" : card(`${lookOf(t)} next`, `Next ${unit(t)}: ${target} → ${target + 1}`,
+      changeTable(t, target, target + 1) + costTable("Cost", cost)));
+}
+
+// Buttons sit at the bottom of the panel. Messages go above them so they never move.
+function panelButtons(t) {
+  const level = state.levels[t.id], target = level + queued(orders, t.id);
+  const { reason, maxed } = checkUpgrade(state, orders, t.id);
+  const button = (text, data, off, look = "") =>
+    `<button type="button" class="act ${look}" ${data} ${off ? "disabled" : ""}>${text}</button>`;
+  const messages = reason ? [`${isFeat(t) ? "Feat" : "Upgrade"}: ${reason}`] : [];
+  let rows = `<div class="actRow">${button(maxed ? "Highest reached" : `<i class=i-hammer></i> ` + (isFeat(t) ? `Build stage ${target + 1}` : `Upgrade to ${target + 1}`), `data-upgrade="${t.id}"`, reason)}</div>`;
+  if (t.type === "barracks") {
+    const train = checkTrain(state, orders), five = checkTrain(state, orders, 5);
+    if (train.reason) messages.push(`Training: ${train.reason}`);
+    else if (five.reason) messages.push(`Train 5: ${five.reason}`);
+    rows += `<div class="actRow">${button("<i class=i-soldier></i> Train 1", `data-train="1"`, train.reason)}
+      ${button("<i class=i-soldier></i> Train 5", `data-train="5"`, five.reason)}</div>`;
+  }
+  return messages.map(m => `<p class="warn">${m}</p>`).join("") + rows;
+}
+
+function armyHtml() {
+  const { upkeep } = CONFIG.soldier;
+  const have = state.soldiers, n = orders.train, { cost } = checkTrain(state, orders);
+  const farms = TILES.filter(t => t.makes === "grain")
+    .reduce((sum, t) => sum + produced(state.levels[t.id] + queued(orders, t.id)), 0);
+  const people = (population(state.levels) + orders.upgrades.length) * CONFIG.populationUpkeep;
+  return card("troops", `<i class=i-soldier></i>Soldiers: ${have}${n ? ` → ${have + n}` : ""}`,
+    table(["Army", "Now", "With plan"], [["Soldiers", have, have + n], ["Grain they eat a day", have * upkeep, (have + n) * upkeep]])
+    + costTable("Each soldier costs", cost)
+    + (n ? costTable("Resources spent", times(cost, n)) : ""),
+    n ? `<button type="button" data-train="-1" aria-label="Cancel 1 soldier">✕</button>` : "")
+    + `<p>Each soldier eats ${upkeep} grain every day. With your plan, farms make ${farms}, population eats ${people} and soldiers eat ${(have + n) * upkeep}.</p>`
+    + (queued(orders, "barracks") ? `<p>The cheaper price starts after the barracks upgrade finishes.</p>` : "");
+}
+
+// How to avoid losing resources to a full storage.
+function advice(lost) {
+  const level = state.levels.storage + queued(orders, "storage");
+  const tips = [];
+  if (level < maxLevel(typeOf("storage")))
+    tips.push(level < state.levels.townCenter + CONFIG.levelsAboveTownCenter ? "upgrade storage" : "upgrade the town center so storage can grow");
+  tips.push(`spend more ${lost.map(r => r.res).join(", ")}`);
+  return `To lose less, ${tips.join(" or ")}.`;
+}
+
+// ---------- Plan ----------
+export function renderPlan(preview, columns) {
+  $("planRes").innerHTML = columns;
+  const lost = preview ? preview.resources.filter(r => r.lost) : [];
+  const leaving = preview ? preview.army.deserted : 0;
+  $("planWarn").hidden = !lost.length && !leaving;
+  $("planWarn").innerHTML = (leaving ? `<strong>⚠️ Soldiers who will leave: ${leaving}</strong>Not enough grain to feed them. ${orders.train ? "Cancel training or upgrade a farm." : "Upgrade a farm."} ` : "")
+    + (lost.length ? `<strong>⚠️ You will lose ${lost.map(r => `${r.lost} ${r.res}`).join(", ")}</strong>Storage holds only ${preview.cap}. ${advice(lost)}` : "");
+
+  $("next").disabled = state.over;
+  $("next").innerHTML = state.over ? "Game over" : "<i class=i-sun></i> Next day";
+  $("planTitle").innerHTML = state.over ? `<span class="ribbon">The game is over</span>`
+    : `<span class="ribbon">Done for the day?</span><small>You’ll have more resources tomorrow.</small>`;
+  $("planBody").innerHTML = preview ? dayCards(preview, true) : `<p>The game is over.</p>`;
+}
+
+// ---------- Opening and closing the panel ----------
+export function select(id) {
+  if (id !== selected) $("panelText").scrollTop = 0;
+  selected = id;
+  const t = TILES.find(x => x.id === id);
+  document.querySelectorAll(".tile").forEach(el => el.classList.toggle("selected", el.dataset.id === id));
+  if (!t) { if ($("panel").open) $("panel").close(); return; }
+  const level = state.levels[t.id];
+  $("panelTitle").textContent = isFeat(t) ? `The Feat: ${level} of ${CONFIG.featStages.length} stages` : `${t.name}, level ${level}`;
+  $("panelText").innerHTML = `<div class="hero"><img src="${ART[isFeat(t) ? "feat" + level : t.type]}" alt=""></div>`
+    + (isFeat(t) ? panelCards(t) + detail(t) : detail(t) + panelCards(t));
+  $("panelActions").innerHTML = panelButtons(t);
+  $("purse").innerHTML = Object.entries(available(state, orders))
+    .map(([res, n]) => `<span title="${RESOURCES[res][1]}"><i class=i-${res}></i>${n}</span>`).join("");
+  if (!$("panel").open) $("panel").showModal();
+}
+
+$("close").addEventListener("click", () => select());
+$("panel").addEventListener("close", () => select());
+
+// ---------- Reports ----------
+let shown = 0;
+
+export function showReport(index) {
+  select();
+  shown = index;
+  const report = reports[index];
+  $("reportTitle").textContent = report ? (report.over ? "Game over" : `What happened on day ${report.day}`) : "Reports";
+  $("reportBody").innerHTML = !report ? `<p>No reports yet. Open Plan and press Next day to get your first one.</p>`
+    : report.over ? summaryHtml() : dayCards(report);
+  $("reportCount").textContent = report ? `${index + 1} of ${reports.length}` : "";
+  const tabs = $("dayTabs");
+  tabs.innerHTML = reports.map((r, i) =>
+    `<button type="button" data-day="${i}" class="${i === index ? "on" : ""}" aria-current="${i === index}">Day ${r.day}</button>`).join("");
+  $("older").disabled = index <= 0;
+  $("newer").disabled = index >= reports.length - 1;
+  if (!$("reportBox").open) $("reportBox").showModal();
+  $("reportBody").scrollTop = 0;
+  const on = tabs.querySelector?.(".on");   // keep the chosen day in view
+  if (on) tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
+}
+
+const panelTap = e => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  const { upgrade, cancel, train } = button.dataset;
+  if (train > 0 && !checkTrain(state, orders, +train).reason) orders.train += +train;
+  if (train === "-1" && orders.train) orders.train--;
+  if (upgrade && !checkUpgrade(state, orders, upgrade).reason) orders.upgrades.push(upgrade);
+  if (cancel) orders.upgrades.splice(orders.upgrades.lastIndexOf(cancel), 1);
+  render();
+  place();
+  select(selected);
+};
+$("panelText").addEventListener("click", panelTap);
+$("panelActions").addEventListener("click", panelTap);
+
+$("dayTabs").addEventListener("click", e => {
+  const tab = e.target.closest("button");
+  if (tab) showReport(+tab.dataset.day);
+});
+$("older").addEventListener("click", () => showReport(shown - 1));
+$("newer").addEventListener("click", () => showReport(shown + 1));
+$("reportClose").addEventListener("click", () => $("reportBox").close());
+$("planClose").addEventListener("click", () => $("planBox").close());
+$("planBody").addEventListener("click", e => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  if (button.dataset.train) orders.train--;
+  else orders.upgrades.splice(orders.upgrades.lastIndexOf(button.dataset.cancel), 1);
+  render();
+  place();
+});
