@@ -14,15 +14,14 @@ export const CONFIG = {
     townCenter: { wood: 100, stone: 100 }
   },
   soldier: { cost: { wood: 20, grain: 10 }, upkeep: 2, barracksDiscount: 0.10 },
-  ranks: [   // soldiers needed with a completed Feat, best first. No Feat is an F.
-    { rank: "S", soldiers: 80 },
-    { rank: "A", soldiers: 50 },
-    { rank: "B", soldiers: 20 },
-    { rank: "C", soldiers: 0 }
-  ],
   featStages: [
     { wood: 200, stone: 200, grain: 100 },
     { wood: 400, stone: 400, grain: 200 },
     { wood: 800, stone: 800, grain: 400 }
-  ]
+  ],
+  // A match: my town is the first seat, and each bot here takes one of the others.
+  bots: ["economy", "economy", "economy", "economy", "economy", "economy", "economy"],
+  aliases: ["Acorn", "Bramble", "Clover", "Ember", "Fennel", "Hazel", "Indigo", "Juniper",
+    "Kestrel", "Larkspur", "Marigold", "Nutmeg", "Otter", "Pebble", "Quill", "Rowan",
+    "Saffron", "Sorrel", "Thistle", "Umber", "Willow", "Yarrow"]
 };

@@ -1,19 +1,34 @@
 // Startup and moving to the next day.
-import { resolveDay } from "./rules.js";
-import { $, ART, state, orders, reports, seenHelp, setGame, save, load } from "./shared.js";
+import { resolveTown } from "./rules.js";
+import { playDay } from "./match.js";
+import { $, ART, match, state, orders, reports, seenHelp, tut, setTown, setMatch, save, load } from "./shared.js";
 import { render, place } from "./town.js";
 import { showReport } from "./panels.js";
 import { showHelp } from "./tutorial.js";
 
 // ---------- Next day ----------
+// Resolves the whole match and returns my report. The tutorial has only its practice town.
+function nextDay() {
+  if (tut) {
+    const result = resolveTown(state, orders);
+    setTown(result.state);
+    return result.report;
+  }
+  const result = playDay(match, orders);
+  if (!result.reports) return null;
+  setMatch(result.match);
+  const report = result.reports[0];
+  if (result.standings) report.standings = result.standings;
+  return report;
+}
+
 $("next").addEventListener("click", () => {
-  const result = resolveDay(state, orders);
-  if (!result.report) return;
-  setGame(result.state);
+  if (state.over) return;
+  const report = nextDay();
   render();
   place();
   $("planBox").close();
-  reports.push(result.report);
+  reports.push(report);
   save();
   showReport(reports.length - 1);
 });

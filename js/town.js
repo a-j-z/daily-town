@@ -1,6 +1,6 @@
 // The town view with its top and bottom bars.
 import { CONFIG } from "./config.js";
-import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveDay } from "./rules.js";
+import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown } from "./rules.js";
 import { $, RESOURCES, ART, state, orders, reports, tut, save } from "./shared.js";
 import { select, showReport, renderPlan } from "./panels.js";
 
@@ -12,7 +12,7 @@ export function render() {
   $("dayFill").style.cssText = `width:${state.day / CONFIG.days * 100}%;background:hsl(${120 * (1 - used)},72%,50%)`;
   $("feat").innerHTML = `<div class="featInfo">
     <h2><span>The Feat</span><span>${state.levels.featSite} of ${stages.length}</span></h2>
-    <small>Finish by day ${CONFIG.days}. Defend with the largest army.</small>
+    <small>Finish by day ${CONFIG.days}, ahead of ${CONFIG.bots.length} rivals.</small>
     <div class="stages" aria-hidden="true">${stages.map((_, i) =>
       `<span class="${i < state.levels.featSite ? "done" : ""}"></span>`).join("")}</div></div>
     <button type="button">${state.levels.featSite < stages.length ? "Build" : "View"}</button>`;
@@ -28,7 +28,7 @@ export function render() {
 
   const cap = storageCap(state.levels.storage);
   const left = available(state, orders);
-  const preview = resolveDay(state, orders).report;
+  const preview = resolveTown(state, orders).report;   // my town only
   const width = n => Math.min(100, n / cap * 100);
   const columns = Object.entries(RESOURCES).map(([id, [icon, name]], i) => {
     const have = left[id];

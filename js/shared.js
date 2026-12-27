@@ -1,5 +1,5 @@
 // What the screen files share: the current game, saving, names and art.
-import { newState } from "./rules.js";
+import { newMatch } from "./match.js";
 
 export const $ = id => document.getElementById(id);
 
@@ -9,29 +9,35 @@ export const ART = Object.fromEntries(
   ["townCenter", "storage", "barracks", "feat0", "feat1", "feat2", "feat3", "farm", "woodcutter", "quarry"]
     .map(name => [name, `assets/img/${name}.webp`]));
 
+const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+
 // The game being played. Other files read these directly and change them through the setters.
-export let state = newState();
+export let match = newMatch(randomSeed());
+export let state = match.towns[0].state;   // my town; the tutorial swaps in a practice one
 export let orders = { upgrades: [], train: 0 };
 export const reports = [];   // one per finished day, oldest first
 export let seenHelp = false;
 export let tut = null;       // set while the tutorial runs
 
-export function setGame(newGame, newOrders = { upgrades: [], train: 0 }) { state = newGame; orders = newOrders; }
+export function setTown(town, newOrders = { upgrades: [], train: 0 }) { state = town; orders = newOrders; }
+export function setMatch(next, newOrders) { match = next; setTown(next.towns[0].state, newOrders); }
+export function startNewMatch() { setMatch(newMatch(randomSeed())); }
 export function setSeenHelp(value) { seenHelp = value; }
 export function setTut(value) { tut = value; }
 
 // ---------- Autosave ----------
-const SAVE_KEY = "daily-town-v1";
+const SAVE_KEY = "daily-town-v2";
 
 export function save() {
   if (tut) return;   // the tutorial never touches the real game
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ state, orders, reports, seenHelp })); } catch (e) {}
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ match, orders, reports, seenHelp })); } catch (e) {}
 }
 export function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (saved?.state?.levels?.featSite === undefined) return;
-    ({ state, orders, seenHelp } = saved);
+    if (saved?.match?.towns?.[0]?.state?.levels?.featSite === undefined) return;
+    setMatch(saved.match, saved.orders);
+    seenHelp = saved.seenHelp;
     reports.push(...saved.reports);
   } catch (e) {}
 }

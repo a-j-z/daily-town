@@ -1,0 +1,62 @@
+// Runs bot matches and reports results by strategy: npm run sim
+// Add -- 1000 50 to run 1000 matches starting from seed 50.
+import { CONFIG } from "./js/config.js";
+import { newMatch, playDay, resolveDay, standings } from "./js/match.js";
+
+const count = Number(process.argv[2]) || 200;
+const firstSeed = Number(process.argv[3]) || 1;
+const lineup = ["economy", ...CONFIG.bots];   // a bot takes my seat too
+
+function run(seed) {
+  let match = newMatch(seed, lineup);
+  const orders = [];
+  while (!match.over) {
+    const day = playDay(match);
+    orders.push(day.orders);
+    match = day.match;
+  }
+  return { match, orders };
+}
+
+// The seed and the orders alone must rebuild the same match.
+function replays(seed, played) {
+  let match = newMatch(seed, lineup);
+  for (const day of played.orders) match = resolveDay(match, day).match;
+  return JSON.stringify(match) === JSON.stringify(played.match)
+    && JSON.stringify(run(seed).match) === JSON.stringify(played.match);
+}
+
+const times = [], totals = {};
+let first, identical = true;
+for (let seed = firstSeed; seed < firstSeed + count; seed++) {
+  const start = performance.now();
+  const played = run(seed);
+  times.push(performance.now() - start);
+  const rows = standings(played.match);
+  if (seed === firstSeed) first = rows;
+  if (seed < firstSeed + 20) identical &&= replays(seed, played);
+  const winners = rows.filter(r => r.place === 1).length;
+  for (const row of rows) {
+    const t = totals[row.strategy] ||= { seats: 0, wins: 0, place: 0, feat: 0, army: 0, population: 0 };
+    t.seats++;
+    if (row.place === 1) t.wins += 1 / winners;   // a shared win is split
+    for (const key of ["place", "feat", "army", "population"]) t[key] += row[key];
+  }
+}
+
+const average = times.reduce((a, b) => a + b, 0) / times.length;
+console.log(`${count} matches from seed ${firstSeed}`);
+console.log(`Time per match: ${average.toFixed(1)} ms average, ${Math.max(...times).toFixed(1)} ms slowest`);
+console.log(`Replays identically: ${identical ? "yes" : "NO"} (checked ${Math.min(20, count)} matches)`);
+console.log("\nBy strategy (averages per seat):");
+console.table(Object.fromEntries(Object.entries(totals).map(([name, t]) => [name, {
+  "win %": +(100 * t.wins / t.seats).toFixed(1),
+  place: +(t.place / t.seats).toFixed(2),
+  "Feat stages": +(t.feat / t.seats).toFixed(2),
+  army: Math.round(t.army / t.seats),
+  population: +(t.population / t.seats).toFixed(1)
+}])));
+console.log(`Standings for seed ${firstSeed}:`);
+console.table(first.map(({ place, alias, strategy, feat, army, population, resources }) =>
+  ({ place, alias, strategy, feat, army, population, resources })));
+if (!identical) process.exitCode = 1;

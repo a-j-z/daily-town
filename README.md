@@ -1,6 +1,6 @@
 # Daily Town
 
-A once-a-day town-building strategy game. This is the Step 0 prototype: one town, 30 days.
+A once-a-day town-building strategy game. This is Step 1 in progress: a 30-day match against 7 bots.
 
 ## Run it
 
@@ -12,18 +12,27 @@ Then open http://localhost:5173 and reload the page after you edit a file. To pl
 
 GitHub Pages serves these files as they are, with no build step.
 
+## Check it
+
+    npm test                 # rules tests
+    npm run sim              # 200 bot matches: speed, replay check, results by strategy
+    npm run sim -- 1000 50   # 1000 matches, starting from seed 50
+
 ## Files
 
 | File | Holds |
 |---|---|
 | `index.html`, `styles.css` | The page and how it looks |
 | `js/config.js` | All game numbers |
-| `js/rules.js` | Game rules, including `resolveDay`. No screen code |
+| `js/rules.js` | Town rules, including `resolveTown`. No screen code |
+| `js/match.js` | The match: `resolveDay` for all towns, standings. No screen code |
+| `js/bots.js` | Bot players. No screen code |
 | `js/town.js` | Town view, top and bottom bars |
 | `js/panels.js` | Building panels, plan, reports |
 | `js/tutorial.js` | Welcome, reset, tutorial |
 | `js/main.js` | Startup and next day |
-| `js/shared.js` | The current game, saving, names and art |
+| `js/shared.js` | The current match, saving, names and art |
+| `sim.js`, `test/` | Bot matches and rules tests, run with Node |
 | `assets/` | Images and fonts |
 
 The embedded fonts are covered by `FONT-LICENSES.txt`.

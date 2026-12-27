@@ -101,7 +101,6 @@ th{font-size:.75rem;color:var(--muted);border-bottom:1px solid var(--line)}
 th:first-child,td:first-child{text-align:left;padding-left:0}
 .total td{border-top:1px solid var(--line);font-weight:700}
 hr{border:0;border-top:2px solid var(--line);margin-top:16px}
-.score{font-size:1.3rem;font-weight:700}
 #panel{padding:0}
 #panelText{padding:4px 14px 14px}
 .head{min-height:52px}
@@ -288,6 +287,10 @@ nav{border-top:3px solid #e4cfae;padding:10px 10px 13px}
 :is(#panel,#planBox,#reportBox) :is(.act,nav button){border:2.5px solid #a8620f;border-radius:16px;background:#ffc93c;color:#5a3200;font-size:1.05rem;font-weight:700;box-shadow:0 4px 0 #a8620f}
 #panel .act{display:flex;align-items:center;justify-content:center;gap:6px}
 #panelActions .actRow{margin-top:10px}
+#panelText .stepper{gap:6px;margin:6px 0 10px}
+#panelText .stepper .act{min-width:0;font-size:1.15rem;touch-action:manipulation}
+#panelText .stepper .less:not(:disabled){border-color:#b98a5a;background:#f3e2c4;color:#6b4632;box-shadow:0 4px 0 #b98a5a}
+#panelText .stepper+.warn{margin:0 0 8px;font-size:.82rem;line-height:1.25}
 :is(#panel,#planBox,#reportBox) :is(.act,nav button):disabled{border-color:#cdb894;background:#ecdfc6;color:#9a8568;box-shadow:0 4px 0 #cdb894}
 :is(.act,nav button):disabled i{opacity:.5}
 #close,#planClose,#reportClose{width:52px;height:52px}
@@ -305,20 +308,24 @@ nav{border-top:3px solid #e4cfae;padding:10px 10px 13px}
 /* game over */
 :is(#panel,#planBox,#reportBox) .summary{background:#fffdf6;border:3px solid #f0b21c;border-radius:20px;text-align:center;padding:14px}
 .summary .trophy{display:block;margin:0 auto 10px;width:100%;height:88px;padding:4px;object-fit:contain;border:3px solid #8a5a3b;border-radius:16px;background:var(--ground) center/92px 100px}
-.summary .score{margin:4px 0 8px;font-size:1.05rem;line-height:1.35}
 .rank{display:flex;flex-direction:column;align-items:center;justify-content:center;width:96px;height:96px;margin:0 auto 8px;border:4px solid;border-radius:50%;font-family:Fredoka,system-ui,sans-serif;line-height:1}
 .rank small{display:block;font-size:.66rem;font-weight:600}
 .rank b{font-size:2.6rem;font-weight:700}
-.rankS{background:#ffd23f;border-color:#b97d0a;color:#4a2a00}
-.rankA{background:#bfe8a8;border-color:#3d9b46;color:#1f5a26}
-.rankB{background:#cfe0ff;border-color:#5a74c9;color:#26397d}
-.rankC{background:#f3e2c4;border-color:#b98a5a;color:#6b4632}
-.rankF{background:#ffe0e0;border-color:#c92f3c;color:#9c1f2b}
-:is(#reportBox) table.ranks{margin:0 0 4px}
-#reportBox .ranks :is(th,td){text-align:center;padding:1px 4px;font-size:.86rem}
-#reportBox .summary{padding:9px 12px}
-#reportBox .summary .act{margin-top:4px}
-#reportBox .ranks tr.you td{background:#ffd966;font-weight:900}
+.place1{background:#ffd23f;border-color:#b97d0a;color:#4a2a00}
+.place2,.place3{background:#bfe8a8;border-color:#3d9b46;color:#1f5a26}
+.place4{background:#f3e2c4;border-color:#b98a5a;color:#6b4632}
+#reportBox .summary{padding:9px 6px}
+#reportBox .summary .act{margin-top:6px}
+#reportBox .summary .trophy{height:70px;margin-bottom:6px}
+#reportBox .summary .rank{width:80px;height:80px;margin-bottom:6px}
+#reportBox .summary .rank b{font-size:2rem}
+#reportBox table.standings{width:100%;margin:0;font-size:.82rem;font-variant-numeric:tabular-nums}
+#reportBox .standings :is(th,td){text-align:center;padding:3px 2px;font-weight:700}
+#reportBox .standings th{font-size:.62rem;line-height:1.15;vertical-align:bottom}
+#reportBox .standings :is(th,td):nth-child(2){text-align:left}
+#reportBox .standings small{font-size:.62rem;line-height:1}
+#reportBox .standings tr.you td{background:#ffd966;font-weight:900}
+#reportBox .summary p.ties{margin-top:4px;font-size:.78rem}
 
 /* the plan keeps its night sky */
 #planBox{--ink:#f4f5ff;--muted:#ccd3f7;--line:#6975a8;background:#323d6b;border-color:#8c98d6}
@@ -401,9 +408,6 @@ body:not(.tut) #planBox #next:not(:disabled){animation:beckonNext 1.4s infinite}
 }
 main{overflow:clip}   /* only dragging may move the town */
 
-/* resource counts hanging under the building panels */
-#panel{overflow:visible;height:calc(100% - 68px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));margin:calc(10px + env(safe-area-inset-top,0px)) auto auto}
-#panel .foot{border-radius:0 0 22px 22px}
-#purse{position:absolute;top:100%;left:50%;transform:translateX(-50%);display:flex;justify-content:center;gap:18px;padding:5px 20px 8px;background:#fbefd9;border:4px solid #8a5a3b;border-top:0;border-radius:0 0 20px 20px;white-space:nowrap;font:900 1.05rem/1.3 Nunito,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#4a2f27}
-#purse span{display:flex;align-items:center;gap:4px}
-#purse i{width:24px;height:24px}
+/* building panels stop above the bottom bar, so resources stay in view and Plan still works */
+#panel{position:fixed;z-index:10;top:calc(10px + env(safe-area-inset-top,0px));bottom:var(--bar-h,140px);height:auto;margin:0 auto}
+body:has(#panel[open]) :is(header,#map){filter:brightness(.5)}

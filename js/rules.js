@@ -36,7 +36,6 @@ export function newState() {
 export const produced = level => level ? CONFIG.production.base + CONFIG.production.perLevel * (level - 1) : 0;
 export const storageCap = level => CONFIG.storage.base + CONFIG.storage.perLevel * (level - 1);
 export const times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([r, c]) => [r, c * n]));
-export const rankFor = (done, soldiers) => done ? CONFIG.ranks.find(r => soldiers >= r.soldiers).rank : "F";
 export const population = levels => Object.values(levels).reduce((sum, level) => sum + level, 0);
 
 export const typeOf = id => TILES.find(t => t.id === id);
@@ -98,9 +97,10 @@ export function checkTrain(state, orders, count = 1) {
   return { cost, reason };
 }
 
-// Returns the new state and a report. The old state is left unchanged.
+// One town's day. Returns the new state and a report. The old state is left unchanged.
 // Order: pay for orders, upgrades and training finish, production, upkeep.
-export function resolveDay(state, orders) {
+// The match (match.js) runs this for every town. The next-day preview uses it for mine alone.
+export function resolveTown(state, orders) {
   if (state.over) return { state, report: null };
   const next = JSON.parse(JSON.stringify(state));
   const accepted = { upgrades: [], train: 0 };

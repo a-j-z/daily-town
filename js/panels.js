@@ -1,6 +1,6 @@
 // Building panels, the plan and the daily reports.
 import { CONFIG } from "./config.js";
-import { TILES, produced, storageCap, times, rankFor, population, typeOf, isFeat, unit, maxLevel, soldierCost, queued, totalCost, available, checkUpgrade, checkTrain } from "./rules.js";
+import { TILES, produced, storageCap, times, population, typeOf, isFeat, unit, maxLevel, soldierCost, queued, totalCost, checkUpgrade, checkTrain } from "./rules.js";
 import { $, RESOURCES, ART, state, orders, reports } from "./shared.js";
 import { render, place } from "./town.js";
 
@@ -85,20 +85,22 @@ const dayCards = (report, planning) =>
     || `<p>${planning ? "Nothing planned yet. Tap a building or field to upgrade it, the barracks to train soldiers or the empty plot to build the Feat." : "No upgrades or training this day."}</p>`)
   + "<hr>" + (planning ? `<h3 class="resTitle">Resources for tomorrow</h3>` : "") + report.resources.map(r => resourceCard(r, report.army)).join("");
 
-function rankHtml(done, soldiers) {
-  const mine = rankFor(done, soldiers);
-  const rows = [...CONFIG.ranks.map(r => [r.rank, "Completed", r.soldiers ? `${r.soldiers} or more` : "Any"]),
-    ["F", "Not completed", "Any"]];
-  return `<div class="rank rank${mine}"><small>Your rank</small><b>${mine}</b></div>
-    <table class="ranks"><tr><th>Rank</th><th>Feat</th><th>Soldiers</th></tr>${rows.map(r =>
-      `<tr class="${r[0] === mine ? "you" : ""}"><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("")}</table>`;
+const ordinal = n => n + (["st", "nd", "rd"][((n + 90) % 100 - 10) % 10 - 1] || "th");
+
+function standingsHtml(rows) {
+  const { place } = rows.find(r => r.seat === 0);
+  const shared = rows.filter(r => r.place === place).length > 1;
+  return `<div class="rank place${Math.min(place, 4)}"><small>${shared ? "Tied for" : "You placed"}</small><b>${ordinal(place)}</b></div>
+    <table class="standings"><tr><th>#</th><th>Town</th><th>Feat</th><th>Army</th><th>Population</th><th>Resources</th></tr>${rows.map(r =>
+      `<tr class="${r.seat === 0 ? "you" : ""}">${cells([r.place, r.seat === 0 ? `${r.alias}<small>You</small>` : r.alias,
+        r.feat, r.army, r.population, r.resources])}</tr>`).join("")}</table>
+    <p class="ties">Ranked by each column from left to right.</p>`;
 }
 
-function summaryHtml() {
+function summaryHtml(report) {
   const built = state.levels.featSite, all = CONFIG.featStages.length;
   return `<div class="summary"><img class="trophy" src="${ART["feat" + built]}" alt=""><h3>${built === all ? "You built the Feat!" : "The Feat is unfinished"}</h3>
-    <p class="score">Feat stages: ${built} of ${all}<br>Soldiers: ${state.soldiers}</p>
-    ${rankHtml(built === all, state.soldiers)}
+    ${standingsHtml(report.standings)}
     <button type="button" class="act" id="again">Play again</button></div>`;
 }
 
@@ -118,15 +120,18 @@ function panelButtons(t) {
   const button = (text, data, off, look = "") =>
     `<button type="button" class="act ${look}" ${data} ${off ? "disabled" : ""}>${text}</button>`;
   const messages = reason ? [`${isFeat(t) ? "Feat" : "Upgrade"}: ${reason}`] : [];
-  let rows = `<div class="actRow">${button(maxed ? "Highest reached" : `<i class=i-hammer></i> ` + (isFeat(t) ? `Build stage ${target + 1}` : `Upgrade to ${target + 1}`), `data-upgrade="${t.id}"`, reason)}</div>`;
-  if (t.type === "barracks") {
-    const train = checkTrain(state, orders), five = checkTrain(state, orders, 5);
-    if (train.reason) messages.push(`Training: ${train.reason}`);
-    else if (five.reason) messages.push(`Train 5: ${five.reason}`);
-    rows += `<div class="actRow">${button("<i class=i-soldier></i> Train 1", `data-train="1"`, train.reason)}
-      ${button("<i class=i-soldier></i> Train 5", `data-train="5"`, five.reason)}</div>`;
-  }
+  const rows = `<div class="actRow">${button(maxed ? "Highest reached" : `<i class=i-hammer></i> ` + (isFeat(t) ? `Build stage ${target + 1}` : `Upgrade to ${target + 1}`), `data-upgrade="${t.id}"`, reason)}</div>`;
   return messages.map(m => `<p class="warn">${m}</p>`).join("") + rows;
+}
+
+// Order or take back units, right on their card.
+function trainButtons() {
+  const one = checkTrain(state, orders), five = checkTrain(state, orders, 5);
+  const step = (n, off) => `<button type="button" class="act ${n < 0 ? "less" : ""}" data-train="${n}"
+    aria-label="${n < 0 ? "Remove" : "Train"} ${Math.abs(n)} ${Math.abs(n) > 1 ? "soldiers" : "soldier"}" ${off ? "disabled" : ""}>${n < 0 ? "−" : "+"}${Math.abs(n)}</button>`;
+  const reason = one.reason ? `Training: ${one.reason}` : five.reason ? `+5: ${five.reason}` : "";
+  return `<div class="actRow stepper">${step(-5, orders.train < 5)}${step(-1, orders.train < 1)}${step(1, one.reason)}${step(5, five.reason)}</div>`
+    + (reason ? `<p class="warn">${reason}</p>` : "");
 }
 
 function armyHtml() {
@@ -136,10 +141,10 @@ function armyHtml() {
     .reduce((sum, t) => sum + produced(state.levels[t.id] + queued(orders, t.id)), 0);
   const people = (population(state.levels) + orders.upgrades.length) * CONFIG.populationUpkeep;
   return card("troops", `<i class=i-soldier></i>Soldiers: ${have}${n ? ` → ${have + n}` : ""}`,
-    table(["Army", "Now", "With plan"], [["Soldiers", have, have + n], ["Grain they eat a day", have * upkeep, (have + n) * upkeep]])
+    trainButtons()
+    + table(["Army", "Now", "With plan"], [["Soldiers", have, have + n], ["Grain they eat a day", have * upkeep, (have + n) * upkeep]])
     + costTable("Each soldier costs", cost)
-    + (n ? costTable("Resources spent", times(cost, n)) : ""),
-    n ? `<button type="button" data-train="-1" aria-label="Cancel 1 soldier">✕</button>` : "")
+    + (n ? costTable("Resources spent", times(cost, n)) : ""))
     + `<p>Each soldier eats ${upkeep} grain every day. With your plan, farms make ${farms}, population eats ${people} and soldiers eat ${(have + n) * upkeep}.</p>`
     + (queued(orders, "barracks") ? `<p>The cheaper price starts after the barracks upgrade finishes.</p>` : "");
 }
@@ -171,24 +176,28 @@ export function renderPlan(preview, columns) {
 }
 
 // ---------- Opening and closing the panel ----------
+// The panel isn't a modal one, so that the bottom bar stays in use. This switches off what it covers.
+const behind = off => document.querySelector("header").inert = $("map").inert = off;
 export function select(id) {
   if (id !== selected) $("panelText").scrollTop = 0;
   selected = id;
   const t = TILES.find(x => x.id === id);
   document.querySelectorAll(".tile").forEach(el => el.classList.toggle("selected", el.dataset.id === id));
-  if (!t) { if ($("panel").open) $("panel").close(); return; }
+  if (!t) { behind(false); if ($("panel").open) $("panel").close(); return; }
   const level = state.levels[t.id];
   $("panelTitle").textContent = isFeat(t) ? `The Feat: ${level} of ${CONFIG.featStages.length} stages` : `${t.name}, level ${level}`;
   $("panelText").innerHTML = `<div class="hero"><img src="${ART[isFeat(t) ? "feat" + level : t.type]}" alt=""></div>`
     + (isFeat(t) ? panelCards(t) + detail(t) : detail(t) + panelCards(t));
   $("panelActions").innerHTML = panelButtons(t);
-  $("purse").innerHTML = Object.entries(available(state, orders))
-    .map(([res, n]) => `<span title="${RESOURCES[res][1]}"><i class=i-${res}></i>${n}</span>`).join("");
-  if (!$("panel").open) $("panel").showModal();
+  behind(true);
+  if (!$("panel").open) $("panel").show();
 }
 
 $("close").addEventListener("click", () => select());
 $("panel").addEventListener("close", () => select());
+document.addEventListener("keydown", e => { if (e.key === "Escape" && $("panel").open) select(); });
+if (typeof ResizeObserver !== "undefined")
+  new ResizeObserver(() => $("panel").style.setProperty("--bar-h", $("bar").offsetHeight + 8 + "px")).observe($("bar"));
 
 // ---------- Reports ----------
 let shown = 0;
@@ -199,7 +208,7 @@ export function showReport(index) {
   const report = reports[index];
   $("reportTitle").textContent = report ? (report.over ? "Game over" : `What happened on day ${report.day}`) : "Reports";
   $("reportBody").innerHTML = !report ? `<p>No reports yet. Open Plan and press Next day to get your first one.</p>`
-    : report.over ? summaryHtml() : dayCards(report);
+    : report.standings ? summaryHtml(report) : dayCards(report);
   $("reportCount").textContent = report ? `${index + 1} of ${reports.length}` : "";
   const tabs = $("dayTabs");
   tabs.innerHTML = reports.map((r, i) =>
@@ -217,7 +226,7 @@ const panelTap = e => {
   if (!button) return;
   const { upgrade, cancel, train } = button.dataset;
   if (train > 0 && !checkTrain(state, orders, +train).reason) orders.train += +train;
-  if (train === "-1" && orders.train) orders.train--;
+  if (train < 0 && orders.train >= -train) orders.train += +train;
   if (upgrade && !checkUpgrade(state, orders, upgrade).reason) orders.upgrades.push(upgrade);
   if (cancel) orders.upgrades.splice(orders.upgrades.lastIndexOf(cancel), 1);
   render();
