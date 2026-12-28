@@ -21,6 +21,15 @@ export const TILES = [
 const SIDES = { farm1: "North", farm2: "South", quarry1: "West", quarry2: "East", woodcutter1: "East", woodcutter2: "West" };
 TILES.forEach(t => { if (SIDES[t.id]) t.name = `${SIDES[t.id]} ${t.name.toLowerCase()}`; });
 
+// ---------- Units ----------
+export const UNITS = Object.keys(CONFIG.units);   // "soldiers", "scouts"
+export const TRAINING = { soldiers: "train", scouts: "trainScouts" };   // where orders hold each
+const zero = () => Object.fromEntries(UNITS.map(k => [k, 0]));
+export const headcount = group => UNITS.reduce((sum, k) => sum + group[k], 0);
+// Grain all of a town's units eat in a day, wherever they are.
+export const upkeepOf = state => [state, ...state.armies].reduce((sum, group) =>
+  sum + UNITS.reduce((n, k) => n + group[k] * CONFIG.units[k].upkeep, 0), 0);
+
 // ---------- Game rules (no screen code) ----------
 export function newState() {
   const s = CONFIG.start;
@@ -30,18 +39,22 @@ export function newState() {
     levels: Object.fromEntries(TILES.map(t => [t.id, isFeat(t) ? s.featLevel : s.buildingLevel])),
     featDays: [],
     soldiers: s.soldiers,   // the ones at home
-    armies: [],             // the ones marching: {to, soldiers, intent, sent, arrive, home, loot}
+    scouts: s.scouts,
+    artifacts: s.artifacts, // the ones at home
+    armies: [],             // the ones marching: {to, soldiers, scouts, intent, sent, arrive, home, loot, artifacts}
     over: false
   };
 }
 
-export const produced = level => level ? CONFIG.production.base + CONFIG.production.perLevel * (level - 1) : 0;
-export const storageCap = level => CONFIG.storage.base + CONFIG.storage.perLevel * (level - 1);
+const grown = ({ base, growth }, level) => Math.round(base * growth ** (level - 1) / 5) * 5;
+export const produced = level => level ? grown(CONFIG.production, level) : 0;
+export const storageCap = level => grown(CONFIG.storage, level);
 export const times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([r, c]) => [r, c * n]));
 export const population = levels => Object.values(levels).reduce((sum, level) => sum + level, 0);
-export const away = state => state.armies.reduce((sum, a) => sum + a.soldiers, 0);
-export const armySize = state => state.soldiers + away(state);
-export const protectedAmount = level => CONFIG.protected.base + CONFIG.protected.perStorageLevel * (level - 1);
+export const away = (state, kind = "soldiers") => state.armies.reduce((sum, a) => sum + a[kind], 0);
+export const armySize = state => state.soldiers + away(state);   // scouts don't count as army
+// At home and on the way back.
+export const artifactsOwned = state => state.artifacts + state.armies.reduce((sum, a) => sum + a.artifacts, 0);
 
 export const typeOf = id => TILES.find(t => t.id === id);
 export const isFeat = t => t.type === "featSite";
@@ -49,8 +62,8 @@ export const unit = t => isFeat(t) ? "stage" : "level";
 export const maxLevel = t => isFeat(t) ? CONFIG.featStages.length : t.makes ? CONFIG.maxLevel.field
   : t.type === "townCenter" ? CONFIG.maxLevel.townCenter
   : CONFIG.maxLevel.townCenter + CONFIG.levelsAboveTownCenter;
-export const soldierCost = level => Object.fromEntries(Object.entries(CONFIG.soldier.cost)
-  .map(([r, n]) => [r, Math.round(n * (1 - CONFIG.soldier.barracksDiscount * (level - 1)))]));
+export const unitCost = (kind, level) => Object.fromEntries(Object.entries(CONFIG.units[kind].cost)
+  .map(([r, n]) => [r, Math.round(n * (1 - CONFIG.barracksDiscount * (level - 1)))]));
 export const upgradeCost = (t, level) => isFeat(t) ? CONFIG.featStages[level] || {} : Object.fromEntries(Object.entries(
   CONFIG.upgradeCost[t.type === "townCenter" ? "townCenter" : "standard"]).map(([r, n]) => [r, Math.round(n + level * level * n * CONFIG.costWeight)]));
 
@@ -71,7 +84,8 @@ export function available(state, orders) {
     const from = state.levels[id];
     Object.entries(totalCost(typeOf(id), from, from + queued(orders, id))).forEach(([r, n]) => left[r] -= n);
   });
-  Object.entries(soldierCost(state.levels.barracks)).forEach(([r, n]) => left[r] -= n * orders.train);
+  UNITS.forEach(k => Object.entries(unitCost(k, state.levels.barracks))
+    .forEach(([r, n]) => left[r] -= n * (orders[TRAINING[k]] || 0)));
   return left;
 }
 
@@ -83,6 +97,9 @@ export function checkUpgrade(state, orders, id) {
   const cap = storageCap(state.levels.storage);
   const short = Object.entries(cost).filter(([r, n]) => n > left[r]).map(([r, n]) => `${n - left[r]} more ${r}`);
   const maxed = level >= maxLevel(t);
+  // Artifacts are only checked, at home, when a Feat stage is ordered.
+  const relics = isFeat(t) ? (CONFIG.featArtifacts[level] || 0) - state.artifacts : 0;
+  if (relics > 0) short.push(`${relics} more artifact${relics === 1 ? "" : "s"}`);
   let reason = null;
   if (state.over) reason = "The game is over.";
   else if (maxed) reason = "Already at the highest level.";
@@ -94,18 +111,18 @@ export function checkUpgrade(state, orders, id) {
   return { cost, reason, maxed };
 }
 
-// Cost of one soldier, and why `count` soldiers can't be ordered (null if they can).
-export function checkTrain(state, orders, count = 1) {
-  const cost = soldierCost(state.levels.barracks), left = available(state, orders);
+// Cost of one unit, and why `count` of them can't be ordered (null if they can).
+export function checkTrain(state, orders, count = 1, kind = "soldiers") {
+  const cost = unitCost(kind, state.levels.barracks), left = available(state, orders);
   const short = Object.entries(cost).filter(([r, n]) => n * count > left[r]).map(([r, n]) => `${n * count - left[r]} more ${r}`);
   const reason = state.over ? "The game is over." : short.length ? `You need ${short.join(" and ")}.` : null;
   return { cost, reason };
 }
 
-// How many soldiers at home aren't already ordered to march somewhere else.
-// Soldiers trained today can't march until tomorrow.
-export const freeToSend = (state, orders, to) => state.soldiers
-  - (orders.march || []).filter(m => m.to !== to).reduce((sum, m) => sum + m.soldiers, 0);
+// How many units at home aren't already ordered to march somewhere else.
+// Units trained today can't march until tomorrow.
+export const freeToSend = (state, orders, to, kind = "soldiers") => state[kind]
+  - (orders.march || []).filter(m => m.to !== to).reduce((sum, m) => sum + (m[kind] || 0), 0);
 
 // The days an army sent today would reach a site and get home again.
 export function trip(state, to) {
@@ -117,12 +134,14 @@ export function trip(state, to) {
 // First half: pay for orders, upgrades and training finish, armies leave. The old state is left unchanged.
 export function startDay(state, orders) {
   const next = JSON.parse(JSON.stringify(state));
-  const accepted = { upgrades: [], train: 0, march: [] };
+  const accepted = { upgrades: [], train: 0, trainScouts: 0, march: [] };
   orders.upgrades.forEach(id => {
     if (!checkUpgrade(state, accepted, id).reason) accepted.upgrades.push(id);
   });
-  for (let i = 0; i < orders.train; i++)
-    if (!checkTrain(state, accepted).reason) accepted.train++;
+  UNITS.forEach(k => {
+    for (let i = 0; i < (orders[TRAINING[k]] || 0); i++)
+      if (!checkTrain(state, accepted, 1, k).reason) accepted[TRAINING[k]]++;
+  });
   const paid = available(state, accepted);
   const finished = staged(accepted).map(id => {
     next.levels[id] += queued(accepted, id);
@@ -130,65 +149,80 @@ export function startDay(state, orders) {
   });
   for (let i = state.levels.featSite; i < next.levels.featSite; i++) next.featDays.push(state.day);
   next.resources = paid;
-  next.soldiers += accepted.train;
+  UNITS.forEach(k => next[k] += accepted[TRAINING[k]]);
   const departed = [];
-  for (const { to, soldiers, intent } of orders.march || []) {
-    const n = Math.min(soldiers, freeToSend(state, accepted, to));
-    if (n <= 0 || to === state.site || accepted.march.some(m => m.to === to)) continue;
-    accepted.march.push({ to, soldiers: n });
+  for (const order of orders.march || []) {
+    const { to, intent } = order;
+    const group = Object.fromEntries(UNITS.map(k =>
+      [k, Math.max(0, Math.min(order[k] || 0, freeToSend(state, accepted, to, k)))]));
+    if (!headcount(group) || to === state.site || accepted.march.some(m => m.to === to)) continue;
+    accepted.march.push({ to, ...group });
     const { arrive, home } = trip(state, to);
-    const army = { to, soldiers: n, intent: intent === "conquer" ? "conquer" : "loot", sent: state.day, arrive, home, loot: null };
+    const army = { to, ...group, intent: intent === "conquer" ? "conquer" : "loot", sent: state.day, arrive, home, loot: null, artifacts: 0 };
     next.armies.push(army);
-    next.soldiers -= n;
+    UNITS.forEach(k => next[k] -= group[k]);
     departed.push({ ...army });
   }
   // What fighting does to this town is noted here for the report.
-  const day = { from: state, next, accepted, finished, departed, taken: { wood: 0, stone: 0, grain: 0 }, fell: 0, fellAway: 0 };
+  const day = { from: state, next, accepted, finished, departed, taken: { wood: 0, stone: 0, grain: 0 }, fell: zero(), fellAway: zero() };
   return day;
 }
 
-// Second half: armies get home, then production, the storage limit and upkeep.
+// Second half: armies get home, then production, upkeep and last the storage limit.
 export function endDay(day) {
   const { from: state, next, accepted, finished, departed, taken } = day;
   const back = next.armies.filter(a => a.loot && a.home <= state.day + 1);
   next.armies = next.armies.filter(a => !back.includes(a));
-  back.forEach(a => next.soldiers += a.soldiers);
+  back.forEach(a => {
+    UNITS.forEach(k => next[k] += a[k]);
+    next.artifacts += a.artifacts;
+  });
   const cap = storageCap(next.levels.storage);
   const resources = Object.keys(next.resources).map(res => {
     const sources = TILES.filter(t => t.makes === res).map(t => produced(next.levels[t.id]));
     const made = sources.reduce((a, b) => a + b, 0);
     const brought = back.reduce((sum, a) => sum + a.loot[res], 0);
     const before = state.resources[res];
-    const total = next.resources[res] + brought + made;
-    const after = Math.min(cap, total);
-    next.resources[res] = after;
-    return { res, before, after, sources, made, brought, taken: taken[res],
-      spent: before - (total - brought - made) - taken[res], lost: total - after };
+    const spent = before - next.resources[res] - taken[res];
+    return { res, before, sources, made, brought, taken: taken[res], spent, total: next.resources[res] + brought + made };
   });
-  // Upkeep: the population eats first, then soldiers, wherever they are.
-  // Soldiers who can't be fed leave, those at home first.
-  const { upkeep } = CONFIG.soldier;
+  // Upkeep: the population eats first, then units, wherever they are.
+  // Those who can't be fed leave: at home first, and soldiers before scouts.
   const grain = resources.find(r => r.res === "grain");
-  grain.popAte = Math.min(grain.after, population(next.levels) * CONFIG.populationUpkeep);
-  grain.after -= grain.popAte;
-  const deserted = Math.max(0, armySize(next) - Math.floor(grain.after / upkeep));
-  let leaving = deserted;
-  for (const group of [next, ...next.armies]) {
-    const n = Math.min(group.soldiers, leaving);
-    group.soldiers -= n;
-    leaving -= n;
+  grain.popAte = Math.min(grain.total, population(next.levels) * CONFIG.populationUpkeep);
+  const deserted = zero();
+  let short = upkeepOf(next) - (grain.total - grain.popAte);
+  for (const group of [next, ...next.armies]) for (const k of UNITS) {
+    const n = Math.min(group[k], Math.ceil(Math.max(0, short) / CONFIG.units[k].upkeep));
+    group[k] -= n;
+    deserted[k] += n;
+    short -= n * CONFIG.units[k].upkeep;
   }
-  next.armies = next.armies.filter(a => a.soldiers);
-  grain.eaten = armySize(next) * upkeep;
-  grain.after -= grain.eaten;
-  next.resources.grain = grain.after;
-  const army = { before: state.soldiers, awayBefore: away(state), trained: accepted.train,
-    cost: times(soldierCost(state.levels.barracks), accepted.train),
-    sent: departed.reduce((sum, a) => sum + a.soldiers, 0), back: back.reduce((sum, a) => sum + a.soldiers, 0),
-    fell: day.fell, fellAway: day.fellAway, deserted, eaten: grain.eaten, after: next.soldiers, away: away(next) };
+  // Artifacts are never lost: if a whole army starves, what it carried still gets home.
+  next.armies = next.armies.filter(a => {
+    if (!headcount(a)) next.artifacts += a.artifacts;
+    return headcount(a);
+  });
+  grain.eaten = upkeepOf(next);
+  // Only what is left after eating has to fit in storage.
+  resources.forEach(r => {
+    const left = r.total - (r.popAte || 0) - (r.eaten || 0);
+    r.after = next.resources[r.res] = Math.min(cap, left);
+    r.lost = left - r.after;
+    delete r.total;
+  });
+  // The report on units: totals paid and eaten, and what happened to each kind.
+  const army = { cost: {}, eaten: grain.eaten, deserted: headcount(deserted) };
+  UNITS.forEach(k => {
+    const trained = accepted[TRAINING[k]], cost = times(unitCost(k, state.levels.barracks), trained);
+    Object.entries(cost).forEach(([r, n]) => army.cost[r] = (army.cost[r] || 0) + n);
+    army[k] = { before: state[k], awayBefore: away(state, k), trained, cost,
+      sent: departed.reduce((sum, a) => sum + a[k], 0), back: back.reduce((sum, a) => sum + a[k], 0),
+      fell: day.fell[k], fellAway: day.fellAway[k], deserted: deserted[k], after: next[k], away: away(next, k) };
+  });
   if (state.day >= CONFIG.days) next.over = true;
   else next.day += 1;
-  const returned = back.map(a => ({ from: a.to, soldiers: a.soldiers, loot: a.loot }));
+  const returned = back.map(a => ({ from: a.to, soldiers: a.soldiers, scouts: a.scouts, loot: a.loot, artifacts: a.artifacts }));
   return { state: next, report: { day: state.day, cap, finished, departed, returned, resources, army, over: next.over } };
 }
 

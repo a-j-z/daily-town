@@ -1,12 +1,24 @@
 // The town view with its top and bottom bars.
 import { CONFIG } from "./config.js";
-import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown, armySize, away } from "./rules.js";
+import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown, armySize, away, artifactsOwned } from "./rules.js";
 import { incoming } from "./match.js";
 import { $, RESOURCES, ART, match, state, orders, reports, tut, save } from "./shared.js";
 import { select, showReport, renderPlan, showResource } from "./panels.js";
 import { openMap } from "./globe.js";
 
 // ---------- Top bar, town and bottom bar ----------
+// What the next Feat stage that isn't ordered yet needs, and which of it is there.
+function needs() {
+  const stage = state.levels.featSite + queued(orders, "featSite");
+  const cost = CONFIG.featStages[stage], held = state.artifacts, owned = artifactsOwned(state);
+  const item = (icon, text, met, label) => `<span class="${met ? "met" : ""}" aria-label="${label}">${icon}${text}</span>`;
+  if (!cost) return owned ? `<p class="needs">${item("<i class=i-artifact></i>", owned, true, `${owned} artifacts held`)}</p>` : "";
+  const left = available(state, orders), want = CONFIG.featArtifacts[stage] || 0;
+  return `<p class="needs"><b>Next:</b>${Object.entries(cost).map(([r, n]) =>
+    item(RESOURCES[r][0], n, left[r] >= n, `${n} ${r}`)).join("")}${want || owned
+    ? item("<i class=i-artifact></i>", want ? `${held}/${want}` : held, held >= want, `${held} of ${want} artifacts at home`) : ""}</p>`;
+}
+
 export function render() {
   const stages = CONFIG.featStages;
   $("day").textContent = `Day ${state.day} of ${CONFIG.days}`;
@@ -16,7 +28,7 @@ export function render() {
     <h2><span>The Feat</span><span>${state.levels.featSite} of ${stages.length}</span></h2>
     <small>Finish by day ${CONFIG.days}, ahead of ${CONFIG.bots.length} rivals.</small>
     <div class="stages" aria-hidden="true">${stages.map((_, i) =>
-      `<span class="${i < state.levels.featSite ? "done" : ""}"></span>`).join("")}</div></div>
+      `<span class="${i < state.levels.featSite ? "done" : ""}"></span>`).join("")}</div>${needs()}</div>
     <button type="button">${state.levels.featSite < stages.length ? "Build" : "View"}</button>`;
 
   $("town").innerHTML = `` + TILES.filter(t => !tut || tut.show.includes(t.id)).map(t => {
@@ -41,9 +53,12 @@ export function render() {
   }).join("");
   const pop = population(state.levels), popNext = pop + orders.upgrades.length;
   const trend = (now, then) => then === now ? now : `${now} → ${then}`;
-  $("bar").innerHTML = `<div class="stock"><div class="people">
+  const scouts = state.scouts + away(state, "scouts");
+  const scoutsNext = preview ? preview.army.scouts.after + preview.army.scouts.away : scouts;
+  $("bar").innerHTML = `<div class="stock"><div class="people${scouts || scoutsNext ? " many" : ""}">
       <span><i class=i-people></i> <em>Population</em> ${trend(pop, popNext)}</span>
-      <span><i class=i-soldier></i> <em>Army</em> ${trend(armySize(state), preview ? preview.army.after + preview.army.away : armySize(state))}${away(state) ? `<small>${away(state)} away</small>` : ""}</span>
+      <span><i class=i-soldier></i> <em>Army</em> ${trend(armySize(state), preview ? preview.army.soldiers.after + preview.army.soldiers.away : armySize(state))}${away(state) ? `<small>${away(state)} away</small>` : ""}</span>
+      ${scouts || scoutsNext ? `<span><i class=i-scout></i> <em>Scouts</em> ${trend(scouts, scoutsNext)}</span>` : ""}
     </div><div class="resrow">${columns}</div></div><div class="actions"><button type="button" id="reports">Reports</button>
     <button type="button" id="plan"><i class=i-moon></i> Plan</button></div>`;
 
@@ -66,13 +81,18 @@ let start = null, moved = false;
 
 export function place() {
   const town = $("town");
-  // Keep the middle of the screen within the town so it can't get lost.
+  // The map fills the screen. The town is centred in the space between the top and bottom bars.
+  const space = map.parentElement.getBoundingClientRect();
+  const x = space.left + space.width / 2, y = space.top + space.height / 2;
+  town.style.left = `${x}px`;
+  town.style.top = `${y}px`;
+  // Keep the middle of that space within the town so it can't get lost.
   const limitX = town.offsetWidth / 2, limitY = town.offsetHeight / 2;
   pan.x = Math.max(-limitX, Math.min(limitX, pan.x));
   pan.y = Math.max(-limitY, Math.min(limitY, pan.y));
   town.style.transform = `translate(calc(-50% + ${pan.x}px), calc(-50% + ${pan.y}px))`;
   // keep the grass squares lined up with the town
-  map.style.backgroundPosition = `${map.clientWidth / 2 + pan.x}px ${map.clientHeight / 2 + pan.y}px`;
+  map.style.backgroundPosition = `${x + pan.x}px ${y + pan.y}px`;
 }
 
 map.addEventListener("pointerdown", e => {
@@ -105,4 +125,9 @@ $("bar").addEventListener("click", e => {
   // the plan always opens at the top
   if (e.target.closest("#plan")) { select(); $("planBox").showModal(); $("planBody").scrollTop = 0; }
 });
-if (typeof ResizeObserver !== "undefined") new ResizeObserver(place).observe(map);
+// the space changes when a bar grows, for instance when the tutorial card appears
+if (typeof ResizeObserver !== "undefined") {
+  const watch = new ResizeObserver(place);
+  watch.observe(map);
+  watch.observe(map.parentElement);
+}

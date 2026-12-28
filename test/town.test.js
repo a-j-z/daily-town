@@ -1,7 +1,7 @@
-// Town rules, unchanged from Step 0.
+// Town rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newState, resolveTown, checkUpgrade, available } from "../js/rules.js";
+import { newState, resolveTown, checkUpgrade, available, produced, storageCap } from "../js/rules.js";
 
 const none = { upgrades: [], train: 0 };
 
@@ -49,4 +49,18 @@ test("the town center limits other buildings", () => {
   state.levels.farm1 = 3;
   state.resources = { wood: 300, stone: 300, grain: 300 };
   assert.match(checkUpgrade(state, none, "farm1").reason, /town center/);
+});
+
+test("production and storage grow by the same proportion each level", () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(produced), [0, 40, 70, 125, 215, 375]);
+  assert.deepEqual([1, 2, 3, 4].map(storageCap), [300, 525, 920, 1610]);
+});
+
+test("grain is eaten before the storage limit applies", () => {
+  const full = { ...newState(), resources: { wood: 0, stone: 0, grain: 300 } };
+  const { state, report } = resolveTown(full, none);
+  const grain = report.resources.find(r => r.res === "grain");
+  assert.equal(grain.popAte, 9);
+  assert.equal(state.resources.grain, 300);   // 300 + 80 made − 9 eaten, then cut to 300
+  assert.equal(grain.lost, 71);
 });

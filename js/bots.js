@@ -1,6 +1,6 @@
 // Bot players. A bot is given a view holding only what a player in its seat would know (botView in match.js).
 import { CONFIG } from "./config.js";
-import { TILES, typeOf, produced, storageCap, population, queued, available, upgradeCost, checkUpgrade, checkTrain, resolveTown, armySize, freeToSend, protectedAmount, trip, soldierCost } from "./rules.js";
+import { TILES, TRAINING, typeOf, produced, storageCap, population, queued, available, upgradeCost, checkUpgrade, checkTrain, resolveTown, armySize, away, artifactsOwned, upkeepOf, freeToSend, trip, unitCost } from "./rules.js";
 import { SITES } from "./map.js";
 
 const FIELDS = TILES.filter(t => t.makes);
@@ -12,14 +12,18 @@ export function botTraits(strategy, random) {
   const second = first + between(5, 9);
   return {
     stageFrom: [first, second, second + between(6, 10)],   // earliest day it saves for each Feat stage
-    fieldGoal: between(3, 4),                              // field level it builds up to
+    fieldGoal: between(4, 5),                              // field level it builds up to
     fieldsUntil: between(14, 20),                          // last day it invests in fields
     barracksGoal: between(3, 5),                           // barracks level it wants before training hard
     focus: between(0, FIELDS.length - 1),                  // which field it favours
     // Used by some strategies only.
     armyFrom: between(4, 7),                               // first day it trains soldiers
     party: between(6, 10),                                 // smallest group a raider sends out
-    boldness: between(8, 12) / 10                          // above 1, a raider takes bigger risks
+    boldness: between(8, 12) / 10,                         // above 1, a raider takes bigger risks
+    scoutParty: between(3, 4),                             // scouts a raider sends to look at a town
+    watch: between(2, 4),                                  // scouts a defender keeps at home
+    pushFrom: between(7, 12),                              // day an economy or raider town goes after artifacts
+    explorers: between(3, 5)                               // scouts a hunter keeps for searching
   };
 }
 
@@ -30,29 +34,34 @@ function fed(town, orders) {
   const nights = CONFIG.days - town.day + 1;
   const made = grainMade(town);
   const people = (population(town.levels) + orders.upgrades.length) * CONFIG.populationUpkeep;
-  const tonight = Math.min(storageCap(town.levels.storage), available(town, orders).grain + made);
-  return tonight + (nights - 1) * made - nights * people >= nights * (armySize(town) + orders.train) * CONFIG.soldier.upkeep;
+  const units = upkeepOf(town) + orders.train * CONFIG.units.soldiers.upkeep
+    + (orders.trainScouts || 0) * CONFIG.units.scouts.upkeep;
+  const spare = made - people - units;   // grain gained or lost a night
+  const tonight = Math.min(storageCap(town.levels.storage), available(town, orders).grain + spare);
+  return tonight + (nights - 1) * spare >= 0;
 }
 
-// Trains one soldier at a time while `more` says so and they can be paid for and fed.
-function trainWhile(town, orders, more) {
+// Trains one unit at a time while `more` says so and they can be paid for and fed.
+function trainWhile(town, orders, more, kind = "soldiers") {
+  const key = TRAINING[kind];
   while (more()) {
-    if (checkTrain(town, orders).reason) return;
-    orders.train++;
-    if (!fed(town, orders)) { orders.train--; return; }
+    if (checkTrain(town, orders, 1, kind).reason) return;
+    orders[key]++;
+    if (!fed(town, orders)) { orders[key]--; return; }
   }
 }
 
 // With an attack landing tonight, whatever raiders could take is better spent on soldiers.
 function brace(town, orders, incoming) {
-  if (!incoming.some(a => a.arrive === town.day + 1)) return;
-  const safe = protectedAmount(town.levels.storage);
-  trainWhile(town, orders, () => Object.keys(CONFIG.soldier.cost).every(r => available(town, orders)[r] > safe));
+  if (incoming.some(a => a.arrive === town.day + 1)) trainWhile(town, orders, () => true);
 }
 
-// The economy bot: fields and storage first, then the Feat, then levels and soldiers.
-function economy({ town, incoming }, traits) {
-  const orders = { upgrades: [], train: 0 };
+// How many more artifacts the next Feat stage needs, beyond what is held or coming home.
+const short = town => Math.max(0, (CONFIG.featArtifacts[town.levels.featSite] || 0) - artifactsOwned(town));
+
+// The town itself: fields and storage first, then the Feat, then levels and soldiers.
+function develop({ town, incoming }, traits) {
+  const orders = { upgrades: [], train: 0, trainScouts: 0 };
   const featDone = () => town.levels.featSite + queued(orders, "featSite") >= CONFIG.featStages.length;
   const level = id => town.levels[id] + queued(orders, id);
   let keep = {};   // resources being saved for the next Feat stage
@@ -72,9 +81,9 @@ function economy({ town, incoming }, traits) {
     return true;
   };
 
-  // 1. The next Feat stage, once its day comes.
+  // 1. The next Feat stage, once its day comes and its artifacts are in hand or on the way.
   const stage = town.levels.featSite;
-  if (stage < CONFIG.featStages.length && town.day >= traits.stageFrom[stage]) {
+  if (stage < CONFIG.featStages.length && town.day >= traits.stageFrom[stage] && !short(town)) {
     const cost = CONFIG.featStages[stage];
     if (Math.max(...Object.values(cost)) > storageCap(town.levels.storage)) {
       build("storage");
@@ -103,12 +112,12 @@ function economy({ town, incoming }, traits) {
   if (featDone() || town.day > traits.fieldsUntil || lastDay) {
     // A better barracks makes every later soldier cheaper, and better farms feed more of them.
     if (town.day <= CONFIG.days - 4 && level("barracks") < traits.barracksGoal && !queued(orders, "barracks")) build("barracks");
-    const eaten = (population(town.levels) * CONFIG.populationUpkeep) + armySize(town) * CONFIG.soldier.upkeep;
+    const eaten = (population(town.levels) * CONFIG.populationUpkeep) + upkeepOf(town);
     if (town.day <= CONFIG.days - 6 && grainMade(town) - eaten < 20)
       FIELDS.filter(t => t.makes === "grain").sort((a, b) => level(a.id) - level(b.id)).some(t => build(t.id));
 
     // Train while the grain will last to the end of the match.
-    trainWhile(town, orders, () => canSpend(soldierPrice(town)));
+    trainWhile(town, orders, () => canSpend(unitCost("soldiers", town.levels.barracks)));
   }
   brace(town, orders, incoming);
 
@@ -127,30 +136,139 @@ function economy({ town, incoming }, traits) {
   return orders;
 }
 
+// ---------- Artifacts ----------
+// Where an army of this town's is already headed or ordered.
+const headed = (town, orders) => new Set([...town.armies.filter(a => !a.loot).map(a => a.to), ...orders.march.map(m => m.to)]);
+
+// Sends one scout to each of the nearest empty sites not yet looked at.
+function explore(view, orders, maxDays) {
+  const { town, seen } = view;
+  let scouts = freeToSend(town, orders, null, "scouts");
+  const busy = headed(town, orders), towns = new Set(view.towns.map(t => t.site));
+  SITES.map((_, site) => site)
+    .filter(site => site !== town.site && !towns.has(site) && !busy.has(site) && !seen[site]?.relics)
+    .map(site => ({ site, ...trip(town, site) }))
+    .filter(t => t.days <= maxDays && t.home <= CONFIG.days)
+    .sort((a, b) => a.days - b.days || a.site - b.site)
+    .slice(0, Math.max(0, scouts))
+    .forEach(({ site }) => orders.march.push({ to: site, soldiers: 0, scouts: 1, intent: "loot" }));
+}
+
+// The places known to hold artifacts that are worth going to, cheapest first, with the soldiers needed.
+function prizes(view, orders, { maxDays, towns }) {
+  const { town, seen } = view;
+  const busy = headed(town, orders);
+  const [, most] = CONFIG.artifacts.guards, each = CONFIG.artifacts.carry / CONFIG.units.soldiers.carry;
+  return Object.entries(seen).flatMap(([key, { relics, scout, visit }]) => {
+    const site = +key;
+    if (!relics?.artifacts || busy.has(site) || site === town.site) return [];
+    const other = view.towns.find(t => t.site === site);
+    if (other && !towns) return [];
+    const { days, arrive } = trip(town, site);
+    if (days > maxDays || arrive > CONFIG.days) return [];
+    let defenders;
+    if (other) {
+      const last = [scout, visit].filter(x => x && x.soldiers != null).sort((a, b) => b.day - a.day)[0];
+      if (!last || town.day - last.day > 4) return [];
+      defenders = last.soldiers + (town.day - last.day) * 3;
+    } else defenders = Math.min(most, relics.guards + (town.day - relics.day) * CONFIG.artifacts.regrow);
+    // A conquest costs about 1.2 soldiers per defender; enough must be left to carry.
+    const soldiers = Math.ceil(defenders * 1.5) + each * relics.artifacts + 2;
+    return [{ site, days, soldiers }];
+  }).sort((a, b) => (a.soldiers + a.days * 8) - (b.soldiers + b.days * 8));
+}
+
+// Trains for the cheapest known prize, and sends for those that can be taken today.
+function fetch(view, orders, options, keepHome = 0) {
+  const { town } = view;
+  const list = prizes(view, orders, options);
+  if (list.length) trainWhile(town, orders, () => armySize(town) + orders.train < list[0].soldiers + keepHome);
+  for (const prize of list) {
+    if (freeToSend(town, orders) - keepHome < prize.soldiers) continue;
+    orders.march.push({ to: prize.site, soldiers: prize.soldiers, scouts: 0, intent: "conquer" });
+    if (options.once) break;
+  }
+}
+
+const threatened = view => view.incoming.some(a => a.arrive === view.town.day + 1);
+
+// Towns that have reached a later stage have held artifacts; five scouts can tell.
+function peek(view, orders) {
+  const { town, seen } = view;
+  if (freeToSend(town, orders, null, "scouts") < CONFIG.scouting.artifacts) return;
+  const busy = headed(town, orders);
+  const rich = view.towns.filter(t => t.seat !== view.seat && t.feat >= 2 && !busy.has(t.site)
+    && town.day - (seen[t.site]?.scout?.day ?? -99) > 3 && trip(town, t.site).days <= 2);
+  if (rich.length) orders.march.push({ to: rich[0].site, soldiers: 0, scouts: CONFIG.scouting.artifacts, intent: "loot" });
+}
+
+// An economy or raider town's late push for the artifacts its Feat needs.
+function push(view, orders, traits) {
+  const { town } = view;
+  if (town.day < traits.pushFrom || (!short(town) && !(traits.greedy && town.day >= 18))) return;
+  trainWhile(town, orders, () => town.scouts + away(town, "scouts") + orders.trainScouts < CONFIG.scouting.artifacts, "scouts");
+  if (!threatened(view)) fetch(view, orders, { maxDays: 2, towns: true, once: true });
+  peek(view, orders);
+  explore(view, orders, 2);
+}
+
+// The economy bot: builds up its town, and goes after artifacts late.
+function economy(view, traits) {
+  const orders = develop(view, traits);
+  orders.march = [];
+  push(view, orders, traits);
+  return orders;
+}
+
+// ---------- Artifact hunter ----------
+// Searches early, claims what lies unguarded enough, and conquers holders it can beat.
+function hunter(view, traits) {
+  const { town } = view;
+  const orders = develop(view, { ...traits, fieldGoal: 3 });
+  orders.march = [];
+  if (town.day >= 2)
+    trainWhile(town, orders, () => town.scouts + away(town, "scouts") + orders.trainScouts < traits.explorers, "scouts");
+  if (town.day >= traits.armyFrom)
+    trainWhile(town, orders, () => armySize(town) + orders.train < 14 + town.day);
+  if (!threatened(view)) fetch(view, orders, { maxDays: 2, towns: true });
+  peek(view, orders);
+  explore(view, orders, 2);
+  return orders;
+}
+
 // ---------- Raider ----------
+const total = resources => Object.values(resources).reduce((a, b) => a + b, 0);
+
 // What a raider thinks it would find at a site, and how many soldiers it expects to meet there.
 function guess(view, site) {
   const { town, seen } = view;
-  const known = seen[site];
+  const { visit, scout } = seen[site] || {};
   const other = view.towns.find(t => t.site === site);
   if (other) {
     // Garrisons grow as the match goes on. What it saw last is only the least there could be now.
     const usual = { small: 1, medium: 2, large: 3 }[other.size] * Math.max(0, town.day - 9);
-    const soldiers = !known ? usual : town.day - known.day > 6 ? Math.max(usual, known.soldiers)
-      : known.soldiers + (town.day - known.day) * 3;
-    return { other, soldiers, goods: { small: 120, medium: 250, large: 400 }[other.size] };
+    const last = [scout, visit].filter(x => x && x.soldiers != null).sort((a, b) => b.day - a.day)[0];
+    const age = last && town.day - last.day;
+    const soldiers = !last ? usual : age > 6 ? Math.max(usual, last.soldiers) : last.soldiers + age * 3;
+    // A recent look at their stores beats a guess from their size.
+    const goods = scout?.resources && town.day - scout.day <= 3 ? total(scout.resources) + (town.day - scout.day) * 100
+      : { small: 240, medium: 450, large: 700 }[other.size];
+    return { other, soldiers, goods };
   }
+  // A site with guards known to be there is not an easy one.
+  const lair = seen[site]?.relics;
   const { perDay, max, startMax } = CONFIG.siteResources;
   // A site it has been to has only what has grown back since.
-  const each = known ? Math.min(max, (town.day - known.day) * perDay) : Math.min(max, startMax / 2 + town.day * perDay);
-  return { soldiers: 0, goods: each * 3 };
+  const since = visit ? town.day - visit.day : null;
+  const each = since != null ? Math.min(max, since * perDay) : Math.min(max, startMax / 2 + town.day * perDay);
+  return { soldiers: lair?.artifacts ? Math.min(CONFIG.artifacts.guards[1], lair.guards + (town.day - lair.day) * CONFIG.artifacts.regrow) : 0, goods: each * 3 };
 }
 
 // The best place to send some of the soldiers at home, or null if nowhere is worth the walk.
 // `busy` lists sites to leave alone.
 function target(view, traits, spare, busy, townsOnly) {
   const { town, seen } = view;
-  const { carry, attack, defense } = CONFIG.soldier;
+  const { carry, attack, defense } = CONFIG.units.soldiers;
   let best = null;
   SITES.forEach((_, site) => {
     if (site === town.site || busy.has(site)) return;
@@ -158,7 +276,8 @@ function target(view, traits, spare, busy, townsOnly) {
     if (days > 2 || arrive > CONFIG.days || town.day + 2 * days > CONFIG.days + 1) return;
     const { other, soldiers, goods } = guess(view, site);
     // A town is given a few days to fill up again before another raid.
-    if (townsOnly && (!other || town.day - (seen[site]?.day ?? -9) < 4)) return;
+    const last = seen[site]?.visit;
+    if (townsOnly && (!other || (last && !last.scoutsOnly && town.day - last.day < 4))) return;
     // Send enough to win comfortably and to carry what is there.
     const enough = other ? Math.ceil(soldiers * defense * 1.5 / (attack * traits.boldness)) : 0;
     const n = Math.min(spare, Math.max(traits.party, enough, Math.ceil(goods / carry)));
@@ -173,42 +292,76 @@ function target(view, traits, spare, busy, townsOnly) {
   return best;
 }
 
-// The raider: the same town as an economy bot, but it trains early and sends its soldiers out.
+// The nearest town that hasn't been looked at lately, or null.
+function unwatched(view, busy) {
+  const { town, seen } = view;
+  return view.towns.map(t => t.site)
+    .filter(site => site !== town.site && !busy.has(site) && town.day - (seen[site]?.scout?.day ?? -99) > 5)
+    .map(site => ({ site, ...trip(town, site) }))
+    .filter(t => t.days <= 2 && t.home <= CONFIG.days)
+    .sort((a, b) => a.days - b.days || (seen[a.site]?.scout?.day ?? 0) - (seen[b.site]?.scout?.day ?? 0))[0]?.site ?? null;
+}
+
+// The raider: the same town as an economy bot, but it trains early, scouts and sends its soldiers out.
 function raider(view, traits) {
   const { town } = view;
-  const orders = economy(view, traits);
+  const orders = develop(view, traits);
   orders.march = [];
   // Soldiers it wants: more than its farms alone would suggest, since loot pays for them.
   const spareGrain = grainMade(town) - population(town.levels) * CONFIG.populationUpkeep;
-  const wanted = Math.max(traits.party + 4, Math.floor(spareGrain / CONFIG.soldier.upkeep * 0.8));
-  if (town.day >= traits.armyFrom) trainWhile(town, orders, () => armySize(town) + orders.train < wanted);
+  const wanted = Math.max(traits.party + 4, Math.floor(spareGrain / CONFIG.units.soldiers.upkeep * 0.8));
+  if (town.day >= traits.armyFrom) {
+    trainWhile(town, orders, () => town.scouts + away(town, "scouts") + orders.trainScouts < traits.scoutParty, "scouts");
+    trainWhile(town, orders, () => armySize(town) + orders.train < wanted);
+  }
 
+  push(view, orders, { ...traits, greedy: true });
   // Those at home stay if an attack is about to land.
-  if (view.incoming.some(a => a.arrive === town.day + 1)) return orders;
+  if (threatened(view)) return orders;
   // Picking on towns comes first, then filling up at empty sites.
-  const busy = new Set(town.armies.filter(a => !a.loot).map(a => a.to));
+  const busy = headed(town, orders);
   for (const townsOnly of [true, false]) {
     const spare = freeToSend(town, orders);
     if (spare < traits.party) break;
     const best = target(view, traits, spare, busy, townsOnly);
     if (!best) continue;
-    orders.march.push({ to: best.to, soldiers: best.soldiers, intent: "loot" });
+    orders.march.push({ to: best.to, soldiers: best.soldiers, scouts: 0, intent: "loot" });
     busy.add(best.to);
+  }
+  // Then a look at a town it isn't raiding today.
+  const scouts = freeToSend(town, orders, null, "scouts");
+  if (scouts >= CONFIG.scouting.detail) {
+    town.armies.forEach(a => { if (!a.loot) busy.add(a.to); });
+    const site = unwatched(view, busy);
+    if (site != null) orders.march.push({ to: site, soldiers: 0, scouts, intent: "loot" });
   }
   return orders;
 }
 
 // ---------- Defender ----------
-// The defender keeps a large garrison at home and never attacks.
+// The defender keeps a large garrison at home, with scouts to catch spies. It never attacks
+// towns, but goes after unclaimed artifacts anywhere on the map.
 function defender(view, traits) {
   const { town } = view;
-  const orders = economy(view, traits);
+  const orders = develop(view, traits);
+  orders.march = [];
+  if (town.day >= traits.armyFrom)
+    trainWhile(town, orders, () => town.scouts + orders.trainScouts < traits.watch, "scouts");
   const garrison = Math.max(0, town.day - traits.armyFrom + 1) * 2;
   trainWhile(town, orders, () => armySize(town) + orders.train < garrison);
+  if (town.day >= traits.armyFrom) {
+    const far = 3;   // as far as the map goes
+    // A quarter of the garrison it has stays behind.
+    if (!threatened(view)) fetch(view, orders, { maxDays: far, towns: false, once: true }, Math.floor(town.soldiers / 4));
+    trainWhile(town, orders, () => town.scouts + away(town, "scouts") + orders.trainScouts < traits.watch + 2, "scouts");
+    const before = orders.march.length;
+    if (town.scouts > traits.watch) explore(view, orders, far);
+    // The watch at home isn't sent searching.
+    let spare = town.scouts - traits.watch;
+    orders.march = orders.march.filter((m, i) => i < before || spare-- > 0);
+  }
   return orders;
 }
 
-const soldierPrice = town => soldierCost(town.levels.barracks);
-
-const STRATEGIES = { economy, raider, defender };
+const STRATEGIES = { economy, raider, defender, hunter };
 export const botOrders = (strategy, view, traits) => STRATEGIES[strategy](view, traits);

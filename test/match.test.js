@@ -32,7 +32,7 @@ test("my town resolves as it would alone, which is what the preview shows", () =
   const alone = resolveTown(match.towns[0].state, orders);
   const together = playDay(match, orders);
   assert.deepEqual(together.match.towns[0].state, alone.state);
-  assert.deepEqual(together.reports[0], { ...alone.report, news: [], battles: [], incoming: [] });
+  assert.deepEqual(together.reports[0], { ...alone.report, news: [], battles: [], scouted: [], incoming: [] });
   assert.equal(match.day, 1, "the old match is left alone");
 });
 
@@ -72,8 +72,10 @@ test("every bot order is one the rules accept", () => {
         const orders = botOrders(town.strategy, botView(match, seat), town.traits);
         const { state, report } = resolveTown(town.state, orders);
         for (const id of orders.upgrades) assert.equal(state.levels[id], town.state.levels[id] + queued(orders, id));
-        assert.equal(report.army.trained, orders.train);
-        assert.equal(report.army.sent, (orders.march || []).reduce((sum, m) => sum + m.soldiers, 0));
+        assert.equal(report.army.soldiers.trained, orders.train);
+        assert.equal(report.army.scouts.trained, orders.trainScouts);
+        for (const kind of ["soldiers", "scouts"])
+          assert.equal(report.army[kind].sent, (orders.march || []).reduce((sum, m) => sum + m[kind], 0));
       });
       match = playDay(match, none).match;
     }

@@ -11,8 +11,7 @@
 </head>
 <body>
 <header>
-  <div class="top"><h1>Daily Town</h1><button type="button" id="help" aria-label="Help">?</button><strong id="day"></strong></div>
-  <div class="daybar" aria-hidden="true"><i id="dayFill"></i></div>
+  <div class="top"><button type="button" id="help" aria-label="Help">?</button><div class="daybar" aria-hidden="true"><i id="dayFill"></i></div><strong id="day"></strong></div>
   <section class="feat" id="feat" aria-label="The Feat"></section>
   <div id="coach" aria-live="polite"></div>
 </header>
@@ -48,7 +47,7 @@
   <canvas id="globe" role="img" aria-label="Globe. The list below has every town."></canvas>
   <p id="siteInfo" aria-live="polite"></p>
   <div id="townList"></div>
-  <nav><button type="button" id="mapHome">My town</button><button type="button" id="mapSend">Send soldiers</button><button type="button" id="mapClose" aria-label="Close" autofocus>×</button></nav>
+  <nav><button type="button" id="mapHome">My town</button><button type="button" id="mapSend">Send units</button><button type="button" id="mapClose" aria-label="Close" autofocus>×</button></nav>
 </dialog>
 <dialog id="sendBox" aria-labelledby="sendTitle">
   <div class="head"><h3 id="sendTitle"></h3></div>

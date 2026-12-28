@@ -7,16 +7,21 @@ import { armySize, resolveTown, available } from "../js/rules.js";
 import { newMatch, resolveDay, playDay, incoming, standings, mapView, botView } from "../js/match.js";
 import { SITES, travelDays } from "../js/map.js";
 
-const side = (role, soldiers) => ({ role, soldiers });
-const left = sides => fight(sides).map(s => s.left);
+const side = (role, soldiers, scouts = 0) => ({ role, soldiers, scouts });
+const left = sides => fight(sides).map(s => s.left.soldiers);
 const none = { upgrades: [], train: 0 };
 const march = (to, soldiers, intent = "loot") => ({ upgrades: [], train: 0, march: [{ to, soldiers, intent }] });
 
-test("a conquering army keeps the difference in strength, or nothing", () => {
-  // defender 10 × 12 = 120, attacker 30 × 10 = 300
-  assert.deepEqual(left([side("defend", 10), side("conquer", 30)]), [0, 18]);
-  assert.deepEqual(left([side("defend", 30), side("conquer", 10)]), [22, 0]);   // 30 × (360 − 100) / 360
+test("the stronger side loses r^(2 − r) of its units, and the weaker side all of them", () => {
+  // defender 10 × 12 = 120, attacker 30 × 10 = 300: r = 0.4
+  assert.deepEqual(left([side("defend", 10), side("conquer", 30)]), [0, 23]);
+  assert.deepEqual(left([side("defend", 30), side("conquer", 10)]), [27, 0]);   // r = 100 / 360
   assert.deepEqual(left([side("conquer", 10), side("conquer", 10)]), [0, 0]);
+});
+
+test("the further ahead an army is, the smaller its share of losses", () => {
+  assert.deepEqual(left([side("conquer", 20), side("conquer", 10)]), [13, 0]);   // loses 7 of 20
+  assert.deepEqual(left([side("conquer", 50), side("conquer", 10)]), [47, 0]);   // loses 3 of 50
 });
 
 test("looters lose E² / (S² + E²), and a defender facing only looters loses half its share", () => {
@@ -26,9 +31,19 @@ test("looters lose E² / (S² + E²), and a defender facing only looters loses h
   assert.deepEqual(left([side("loot", 10), side("loot", 10)]), [5, 5]);
 });
 
-test("every army at a site fights all the others at once", () => {
-  // the big conqueror faces 100 + 120, the others each face far more than their own
-  assert.deepEqual(left([side("defend", 10), side("conquer", 50), side("conquer", 10)]), [0, 28, 0]);
+test("each army splits its fire among its enemies by their size", () => {
+  // the big conqueror is hit by 120 × 500/600 + 100 × 500/620, the others harder than their own strength
+  assert.deepEqual(left([side("defend", 10), side("conquer", 50), side("conquer", 10)]), [0, 41, 0]);
+  assert.deepEqual(left([side("conquer", 15), side("conquer", 10), side("conquer", 10)]), [4, 0, 0]);
+  assert.deepEqual(left([side("conquer", 10), side("conquer", 10), side("conquer", 10)]), [0, 0, 0]);
+});
+
+test("of those fighting to the death, only the strongest survives, and none of two equals", () => {
+  // the runner-up would have had a few left, as the third army drew some of the leader's fire
+  assert.deepEqual(left([side("conquer", 101), side("conquer", 100), side("conquer", 50)]), [10, 0, 0]);
+  assert.deepEqual(left([side("conquer", 100), side("conquer", 100), side("conquer", 50)]), [0, 0, 0]);
+  // a looter isn't fighting to the death, so it can still get away
+  assert.deepEqual(left([side("conquer", 40), side("conquer", 30), side("loot", 30)]).map(n => n > 0), [true, false, true]);
 });
 
 test("loot is split evenly between resources and shared by carry", () => {
@@ -43,6 +58,7 @@ test("loot is split evenly between resources and shared by carry", () => {
 function quiet(seed = 1) {
   const match = newMatch(seed, Array(8).fill(null));
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 100, stone: 100, grain: 200 });
+  match.guarded = {};
   return match;
 }
 const run = (match, ...days) => days.reduce((m, orders) => resolveDay(m, orders).match, match);
@@ -98,7 +114,7 @@ test("a 1-day attack is never seen coming", () => {
   assert.equal(out.reports[seat].battles.length, 1);
 });
 
-test("raiders take only what is unspent and above the protected amount", () => {
+test("raiders take whatever is left unspent, with nothing protected", () => {
   const { match, seat, site } = neighbour(null, 1);
   match.towns[0].state.soldiers = 50;
   Object.assign(match.towns[seat].state.resources, { wood: 280, stone: 90, grain: 150 });
@@ -107,8 +123,8 @@ test("raiders take only what is unspent and above the protected amount", () => {
   orders[seat] = spend;
   const out = resolveDay(match, orders);
   const took = out.reports[0].battles[0].sides.find(s => s.seat === 0).took;
-  assert.deepEqual(took, { wood: 110, stone: 0, grain: 50 });
-  assert.deepEqual(out.reports[seat].resources.map(r => r.taken), [110, 0, 50]);
+  assert.deepEqual(took, { wood: 210, stone: 20, grain: 150 });
+  assert.deepEqual(out.reports[seat].resources.map(r => r.taken), [210, 20, 150]);
 });
 
 test("each report's sums add up, for soldiers and resources", () => {
@@ -119,26 +135,26 @@ test("each report's sums add up, for soldiers and resources", () => {
       for (const report of day.reports) {
         for (const r of report.resources) assert.equal(r.after,
           r.before - r.spent - r.taken + r.brought + r.made - r.lost - (r.popAte || 0) - (r.eaten || 0), `${r.res} ${seed}`);
-        const a = report.army;
-        assert.equal(a.after + a.away, a.before + a.awayBefore + a.trained - a.fell - a.fellAway - a.deserted);
+        for (const a of [report.army.soldiers, report.army.scouts])
+          assert.equal(a.after + a.away, a.before + a.awayBefore + a.trained - a.fell - a.fellAway - a.deserted);
       }
       for (const t of day.match.towns) {
-        assert.ok(t.state.soldiers >= 0 && Object.values(t.state.resources).every(n => n >= 0));
-        assert.ok(t.state.armies.every(x => x.soldiers > 0));
+        assert.ok(t.state.soldiers >= 0 && t.state.scouts >= 0 && Object.values(t.state.resources).every(n => n >= 0));
+        assert.ok(t.state.armies.every(x => x.soldiers + x.scouts > 0));
       }
       match = day.match;
     }
   }
 });
 
-test("sites gather 20 a day up to 300, and start with 0 to 100", () => {
+test("sites gather 10 a day up to 100, and start with 0 to 100", () => {
   const match = quiet();
   const stocks = match.sites.filter(Boolean);
   assert.equal(stocks.length, 88);
   assert.ok(stocks.every(s => Object.values(s).every(n => n >= 0 && n <= 100)));
   const site = match.sites.findIndex(Boolean);
-  const later = run(match, ...Array(16).fill([]));
-  assert.deepEqual(later.sites[site], { wood: 300, stone: 300, grain: 300 });
+  const later = run(match, ...Array(30).fill([]));
+  assert.deepEqual(later.sites[site], { wood: 100, stone: 100, grain: 100 });
 });
 
 test("an army can loot an empty site", () => {
@@ -148,7 +164,7 @@ test("an army can loot an empty site", () => {
   match.sites[site] = { wood: 80, stone: 80, grain: 80 };
   const out = resolveDay(match, [march(site, 30)]);
   assert.deepEqual(out.reports[0].battles[0].sides[0].took, { wood: 80, stone: 80, grain: 80 });
-  assert.deepEqual(out.match.sites[site], { wood: 20, stone: 20, grain: 20 });
+  assert.deepEqual(out.match.sites[site], { wood: 10, stone: 10, grain: 10 });
   const home = resolveDay(out.match, []);
   assert.deepEqual(home.reports[0].resources.map(r => r.brought), [80, 80, 80]);
 });

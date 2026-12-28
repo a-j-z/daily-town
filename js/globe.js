@@ -4,6 +4,8 @@ import { SITES, arc, travelDays } from "./map.js";
 import { mapView, incoming } from "./match.js";
 import { $, ART, match, state, placeName } from "./shared.js";
 import { openSend, planned } from "./march.js";
+import { summary, showIntel, age } from "./intel.js";
+import { units } from "./cards.js";
 
 const canvas = $("globe"), box = $("mapBox"), ctx = canvas.getContext("2d");
 const sprite = new Image();
@@ -27,6 +29,7 @@ const capital = word => word[0].toUpperCase() + word.slice(1);
 const sending = site => planned(site) || state.armies.find(a => a.to === site && !a.loot);
 const threat = site => incoming(match, 0).find(a => match.towns[a.seat].state.site === site);
 const seen = site => match.towns[0].seen[site];
+const holds = site => seen(site)?.relics?.artifacts || 0;   // as last seen
 
 // Where a point of the sphere lands on the canvas. z is below 0 on the far side.
 function project([x, y, z]) {
@@ -148,6 +151,21 @@ function draw() {
       text(`${threat(p.site) ? "⚠️ " : ""}${name}${town.feat ? ` ★${town.feat}` : ""}`, p.x, p.y + size / 2 + 7);
     }
   });
+  // a gem over every place last seen holding an artifact
+  SITES.forEach((point, site) => {
+    if (!holds(site) || site === home().site) return;
+    const p = project(point);
+    if (p.z <= 0.05) return;
+    ctx.beginPath();
+    const y = p.y - (townAt(site) ? 20 : 12);
+    [[0, -9], [7, -2], [0, 8], [-7, -2]].forEach(([dx, dy], i) => i ? ctx.lineTo(p.x + dx, y + dy) : ctx.moveTo(p.x + dx, y + dy));
+    ctx.closePath();
+    ctx.fillStyle = "#b98cf0";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#4b2a7a";
+    ctx.stroke();
+  });
   reach.forEach(({ n, points }) => {
     const top = points.map(project).filter(p => p.z > 0.15).sort((a, b) => a.y - b.y)[0];
     if (top) text(days(n), top.x, top.y, "#2f7a6b");
@@ -158,18 +176,17 @@ function draw() {
 function news(site) {
   const coming = threat(site), mine = sending(site);
   return (coming ? `<br><b class="bad">Their army attacks you on day ${coming.arrive}</b>` : "")
-    + (mine ? `<br><b>${mine.soldiers} ${planned(site) ? "ordered here" : "marching here"}: ${mine.intent}</b>` : "");
+    + (mine ? `<br><b>${units(mine)} ${planned(site) ? "ordered here" : "marching here"}: ${mine.intent}</b>` : "");
 }
 
 function info() {
   if (chosen === null) return `Drag to turn. Tap a town or site.<br>Rings show 1 and 2 days away.`;
   const town = townAt(chosen), away = travelDays(home().site, chosen);
-  if (!town) {
-    const been = seen(chosen);
-    return `${been ? `${placeName(chosen)}: you were here on day ${been.day}` : "Unexplored site"}<br>${days(away)} each way${news(chosen)}`;
-  }
+  const known = summary(chosen);
+  const intel = known ? `<br>${known} <button type="button" data-intel>Details</button>` : "";
+  if (!town) return `${known ? placeName(chosen) : "Unexplored site"}: ${days(away)} each way${intel}${news(chosen)}`;
   const about = `${capital(town.size)} town, Feat ${town.feat} of ${CONFIG.featStages.length}`;
-  return town.seat === 0 ? `${town.alias}: your town<br>${about}` : `${town.alias}: ${days(away)} each way<br>${about}${news(chosen)}`;
+  return town.seat === 0 ? `${town.alias}: your town<br>${about}` : `${town.alias}: ${days(away)} each way<br>${about}${intel}${news(chosen)}`;
 }
 
 function list() {
@@ -181,10 +198,12 @@ function list() {
     + sites.map(site => {
       const t = townAt(site), mine = t?.seat === 0;
       const flags = `${threat(site) ? " ⚠️" : ""}${!mine && sending(site) ? " ⚔️" : ""}`;
+      const looked = seen(site)?.scout || seen(site)?.visit;
+      const gem = !mine && holds(site) ? " <i class=i-artifact></i>" : "";
       return `<button type="button" class="row ${mine ? "you" : ""} ${site === chosen ? "on" : ""}" data-site="${site}">
-      <span>${t ? t.alias : placeName(site)}${mine ? " (you)" : ""}${flags}</span>${t
+      <span>${t ? t.alias : placeName(site)}${mine ? " (you)" : ""}${gem}${flags}${t && looked ? `<small>${seen(site).scout ? "Scouted" : "Visited"} ${age(Math.max(seen(site).scout?.day ?? 0, seen(site).visit?.day ?? 0))}</small>` : ""}</span>${t
         ? `<span>${capital(t.size)}</span><span>${t.feat}/${CONFIG.featStages.length}</span>`
-        : `<span class="wide">${seen(site) ? `Seen day ${seen(site).day}` : "Unexplored"}</span>`}<span>${mine ? "Home" : days(travelDays(from, site))}</span></button>`;
+        : `<span class="wide">${looked ? `Seen ${age(Math.max(seen(site).scout?.day ?? 0, seen(site).visit?.day ?? 0))}` : "Unexplored"}</span>`}<span>${mine ? "Home" : days(travelDays(from, site))}</span></button>`;
     }).join("");
 }
 
@@ -225,7 +244,7 @@ function fit() {
 // Soldiers can be sent to anywhere but home.
 function sendButton() {
   $("mapSend").disabled = match.over || chosen === null || chosen === home().site;
-  $("mapSend").textContent = chosen !== null && planned(chosen) ? "Change orders" : "Send soldiers";
+  $("mapSend").textContent = chosen !== null && planned(chosen) ? "Change orders" : "Send units";
 }
 
 function refresh() {
@@ -288,3 +307,5 @@ $("townList").addEventListener("click", e => {
   turnTo(+row.dataset.site);
 });
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => box.open && fit()).observe(canvas);
+
+$("siteInfo").addEventListener("click", e => { if (e.target.closest("[data-intel]")) showIntel(chosen); });

@@ -1,6 +1,6 @@
 // A match: every town resolved together, and the final standings. No screen code.
 import { CONFIG } from "./config.js";
-import { newState, startDay, endDay, population, armySize, protectedAmount } from "./rules.js";
+import { newState, startDay, endDay, population, armySize, artifactsOwned, headcount, UNITS } from "./rules.js";
 import { botTraits, botOrders } from "./bots.js";
 import { SITES, townSites, townSize } from "./map.js";
 import { fight, plunder } from "./combat.js";
@@ -26,63 +26,145 @@ export function newMatch(seed, strategies = [null, ...CONFIG.bots]) {
     strategy,
     traits: strategy ? botTraits(strategy, random) : null,
     state: newState(),
-    seen: {}   // by site: what this town's armies found there last
+    seen: {}   // by site: {visit, scout, relics}, what this town's armies and scouts last found there
   }));
   townSites(random, towns.length).forEach((site, seat) => towns[seat].state.site = site);
   // What lies at each site. Null where there is a town.
   const stock = () => Math.floor(random() * (CONFIG.siteResources.startMax + 1));
   const sites = SITES.map((_, site) => towns.some(t => t.state.site === site) ? null
     : { wood: stock(), stone: stock(), grain: stock() });
-  return { seed, day: CONFIG.start.day, over: false, towns, sites };
+  // The artifacts, each at its own empty site: {artifacts, guards, full}, by site.
+  const [low, high] = CONFIG.artifacts.guards;
+  const empty = SITES.map((_, site) => site).filter(site => sites[site]);
+  const guarded = {};
+  for (let i = 0; i < CONFIG.artifacts.count; i++) {
+    const [site] = empty.splice(Math.floor(random() * empty.length), 1);
+    const full = low + Math.floor(random() * (high - low + 1));
+    guarded[site] = { artifacts: 1, guards: full, full };
+  }
+  return { seed, day: CONFIG.start.day, over: false, towns, sites, guarded };
 }
 
-// The armies due today meet at their targets. Changes `days` and `sites`, and returns the battles.
-function battle(match, days, sites) {
+// The armies due today meet at their targets. Changes `days`, `sites` and `guarded`, and returns
+// the battles and what the surviving scouts saw.
+function arrivals(match, days, sites, guarded) {
   const targets = new Map();
   days.forEach(({ next }, seat) => next.armies.forEach(army => {
     if (army.loot || army.arrive > match.day + 1) return;
     if (!targets.has(army.to)) targets.set(army.to, []);
     targets.get(army.to).push({ seat, army });
   }));
-  return [...targets].map(([site, parties]) => {
+  const battles = [], scouting = [];
+  for (const [site, parties] of targets) {
     const holder = match.towns.findIndex(t => t.state.site === site);
     const home = days[holder];
-    const sides = parties.map(({ seat, army }) => ({ seat, army, role: army.intent, soldiers: army.soldiers }));
-    if (home) sides.unshift({ seat: holder, role: "defend", soldiers: home.next.soldiers });
-    const fought = fight(sides);
-
-    // Survivors carry off what they can. A town keeps its protected amount of each resource.
-    const store = home ? home.next.resources : sites[site];
-    const safe = home ? protectedAmount(home.next.levels.storage) : 0;
-    const raiders = fought.filter(s => s.role !== "defend");
-    const loads = plunder(Object.fromEntries(Object.entries(store).map(([r, n]) => [r, n - safe])),
-      raiders.map(s => s.left * CONFIG.soldier.carry));
-    raiders.forEach((side, i) => {
-      side.took = loads[i];
-      Object.entries(loads[i]).forEach(([r, n]) => {
-        store[r] -= n;
-        if (home) home.taken[r] += n;
-      });
-      days[side.seat].fellAway += side.soldiers - side.left;
-      Object.assign(side.army, { soldiers: side.left, loot: loads[i] });
+    const lair = guarded[site];
+    // Scouts sent alone go unnoticed unless a town has at least as many. They always slip past guards.
+    // At an unguarded empty site all armies meet.
+    const watch = home ? home.next.scouts : lair ? 0 : Infinity;
+    parties.forEach(p => {
+      p.spotted = p.army.scouts > 0 && watch >= p.army.scouts;
+      p.army.loot = { wood: 0, stone: 0, grain: 0 };   // set on arrival, so they now head home
     });
-    if (home) {
-      home.next.soldiers = fought[0].left;
-      home.fell = fought[0].soldiers - fought[0].left;
-    }
-    days.forEach(d => d.next.armies = d.next.armies.filter(a => a.soldiers));
-    return {
-      site, town: home ? holder : null, safe,
-      sides: fought.map(({ seat, army, role, soldiers, left, strength, took }) =>
-        ({ seat, role, soldiers, lost: soldiers - left, strength, took: took || null, home: army ? army.home : null }))
-    };
+    const fighting = parties.filter(p => p.army.soldiers || p.spotted);
+    if (fighting.length && (home || fighting.length > 1 || fighting[0].army.soldiers))
+      battles.push(battle(site, home ? holder : null, fighting, days, sites, guarded));
+
+    // Scouts report what is there once the fighting is over.
+    parties.forEach(({ seat, army }) => {
+      if (!army.scouts) return;
+      const detail = army.scouts >= CONFIG.scouting.detail;
+      scouting.push({
+        seat, site, town: home ? holder : null, count: army.scouts,
+        ...(!home ? {
+          resources: { ...sites[site] },
+          artifacts: guarded[site]?.artifacts || 0, guards: guarded[site]?.guards || 0
+        } : {
+          soldiers: home.next.soldiers, scouts: home.next.scouts,
+          ...(detail ? { resources: { ...home.next.resources }, levels: { ...home.next.levels } } : {}),
+          ...(army.scouts >= CONFIG.scouting.artifacts ? { artifacts: home.next.artifacts } : {})
+        }),
+        others: parties.filter(o => o.army !== army && (o.army.soldiers || o.spotted) && headcount(o.army))
+          .map(o => ({ seat: o.seat, soldiers: o.army.soldiers, scouts: o.army.scouts }))
+      });
+    });
+  }
+  days.forEach(d => d.next.armies = d.next.armies.filter(headcount));
+  return { battles, scouting };
+}
+
+// One fight, then artifacts and loot for those left standing.
+function battle(site, holder, fighting, days, sites, guarded) {
+  const home = days[holder ?? -1];
+  const lair = guarded[site];
+  const sides = fighting.map(({ seat, army, spotted }) =>
+    ({ seat, army, spotted, role: army.intent, soldiers: army.soldiers, scouts: army.scouts }));
+  if (home) sides.unshift({ seat: holder, role: "defend", soldiers: home.next.soldiers, scouts: home.next.scouts });
+  if (lair) sides.unshift({ seat: null, role: "defend", soldiers: lair.guards, scouts: 0 });
+  const fought = fight(sides);
+  const defender = home || lair ? fought[0] : null;
+  const carry = side => UNITS.reduce((sum, k) => sum + side.left[k] * CONFIG.units[k].carry, 0);
+
+  // Only a conquering army that leaves no defenders standing can take artifacts.
+  // There can be only one: just the strongest of those fighting to the death survives.
+  const held = home ? home.next.artifacts : lair?.artifacts || 0;
+  const winner = (!defender || !headcount(defender.left))
+    && fought.find(s => s.role === "conquer" && headcount(s.left));
+  const taken = winner ? Math.min(held, Math.floor(carry(winner) / CONFIG.artifacts.carry)) : 0;
+  if (taken) {
+    winner.army.artifacts += taken;
+    if (home) home.next.artifacts -= taken;
+    else lair.artifacts -= taken;
+  }
+  if (lair) lair.guards = defender.left.soldiers;
+  if (lair && !lair.artifacts) delete guarded[site];   // nothing left to guard
+
+  // Survivors carry off what they can.
+  const store = home ? home.next.resources : sites[site];
+  const raiders = fought.filter(s => s.role !== "defend");
+  const loads = plunder(store, raiders.map(s => carry(s) - (s === winner ? taken * CONFIG.artifacts.carry : 0)));
+  raiders.forEach((side, i) => {
+    side.took = loads[i];
+    Object.entries(loads[i]).forEach(([r, n]) => {
+      store[r] -= n;
+      if (home) home.taken[r] += n;
+    });
+    UNITS.forEach(k => days[side.seat].fellAway[k] += side[k] - side.left[k]);
+    Object.assign(side.army, side.left, { loot: loads[i] });
   });
+  if (home) UNITS.forEach(k => {
+    home.next[k] = fought[0].left[k];
+    home.fell[k] = fought[0][k] - fought[0].left[k];
+  });
+  return {
+    site, town: holder, held,
+    sides: fought.map(s => ({ seat: s.seat, role: s.role, soldiers: s.soldiers, scouts: s.scouts,
+      lost: Object.fromEntries(UNITS.map(k => [k, s[k] - s.left[k]])), strength: s.strength,
+      spotted: !!s.spotted, took: s.took || null, artifacts: s === winner ? taken : 0,
+      home: s.army ? s.army.home : null }))
+  };
+}
+
+// How many artifacts a town holds, or a site, is only for those who were in a position to see.
+function asSeenBy(fought, seat) {
+  const { held, ...report } = fought;
+  const mine = fought.sides.find(s => s.seat === seat);
+  // At a site the army sees what lies there. In a town only a victorious conqueror does.
+  if (fought.town === null || (mine?.artifacts)) report.left = held - fought.sides.reduce((sum, s) => sum + s.artifacts, 0);
+  return hideScouts(report, seat);
+}
+
+// A town only learns of an attacker's scouts if it spotted them.
+function hideScouts(fought, seat) {
+  if (fought.town !== seat) return fought;
+  return { ...fought, sides: fought.sides.map(s => s.role === "defend" || s.spotted || !s.scouts ? s
+    : { ...s, scouts: 0, lost: { ...s.lost, scouts: 0 }, strength: s.strength - s.scouts * CONFIG.units.scouts.attack }) };
 }
 
 // Armies on their way to a town. A town can't see how big they are or what they mean to do.
-// One-day attacks are fought the day they are sent, so they never show up here.
+// One-day attacks are fought the day they are sent, so they never show up here, nor do scouts sent alone.
 export const incoming = (match, seat) => match.towns.flatMap((town, from) => town.state.armies
-  .filter(a => !a.loot && from !== seat && a.to === match.towns[seat].state.site)
+  .filter(a => !a.loot && a.soldiers && from !== seat && a.to === match.towns[seat].state.site)
   .map(a => ({ seat: from, arrive: a.arrive })))
   .sort((a, b) => a.arrive - b.arrive);
 
@@ -101,24 +183,36 @@ export function resolveDay(match, orders, seed = match.seed) {
   if (match.over) return { match, reports: null, standings: null };
   const days = match.towns.map((town, seat) => startDay(town.state, orders[seat] || { upgrades: [], train: 0 }));
   const sites = match.sites.map(s => s && { ...s });
-  const battles = battle(match, days, sites);
+  const guarded = JSON.parse(JSON.stringify(match.guarded));
+  const { battles, scouting } = arrivals(match, days, sites, guarded);
   const results = days.map(endDay);
   const { perDay, max } = CONFIG.siteResources;
   sites.forEach(s => s && Object.keys(s).forEach(r => s[r] = Math.min(max, s[r] + perDay)));
+  Object.values(guarded).forEach(g => g.guards = Math.min(g.full, g.guards + CONFIG.artifacts.regrow));
 
   const over = match.day >= CONFIG.days;
   const next = {
-    ...match, seed, sites,
+    ...match, seed, sites, guarded,
     day: over ? match.day : match.day + 1,
     over,
     towns: match.towns.map((town, seat) => {
       const seen = { ...town.seen };
+      const note = (site, what) => seen[site] = { ...seen[site], ...what };
       battles.forEach(b => {
         const mine = b.sides.find(s => s.seat === seat && s.role !== "defend");
         if (!mine) return;
         const defender = b.sides.find(s => s.role === "defend");
-        seen[b.site] = { day: match.day + 1, soldiers: defender ? defender.soldiers - defender.lost : null,
-          took: Object.values(mine.took).reduce((a, c) => a + c, 0), survived: mine.soldiers - mine.lost };
+        const left = kind => defender ? defender[kind] - defender.lost[kind] : null;
+        note(b.site, { visit: { day: match.day + 1, soldiers: left("soldiers"), scouts: left("scouts"),
+          scoutsOnly: !mine.soldiers, took: Object.values(mine.took).reduce((a, c) => a + c, 0) } });
+        const { left: relics } = asSeenBy(b, seat);
+        if (relics !== undefined) note(b.site, { relics:
+          { day: match.day + 1, artifacts: relics, guards: b.town === null ? left("soldiers") || 0 : null } });
+      });
+      scouting.filter(s => s.seat === seat).forEach(({ site, seat: _, ...found }) => {
+        note(site, { scout: { day: match.day + 1, ...found } });
+        if (found.artifacts !== undefined) note(site, { relics:
+          { day: match.day + 1, artifacts: found.artifacts, guards: found.town === null ? found.guards : null } });
       });
       return { ...town, seen, state: results[seat].state };
     })
@@ -127,7 +221,8 @@ export function resolveDay(match, orders, seed = match.seed) {
   const reports = results.map(({ report }, seat) => ({
     ...report,
     news,
-    battles: battles.filter(b => b.sides.some(s => s.seat === seat)),
+    battles: battles.filter(b => b.sides.some(s => s.seat === seat)).map(b => asSeenBy(b, seat)),
+    scouted: scouting.filter(s => s.seat === seat),
     incoming: over ? [] : incoming(next, seat)
   }));
   return { match: next, reports, standings: over ? standings(next) : null };
@@ -157,7 +252,7 @@ export const mapView = match => match.towns.map(({ alias, state }, seat) => ({
 }));
 
 // Best first. Towns equal on every count share a place.
-const TIE_BREAKS = ["feat", "army", "population", "resources"];
+const TIE_BREAKS = ["feat", "army", "artifacts", "population", "resources"];
 const compare = (a, b) => {
   const key = TIE_BREAKS.find(k => a[k] !== b[k]);
   return key ? b[key] - a[key] : 0;
@@ -167,6 +262,7 @@ export function standings(match) {
   const rows = match.towns.map(({ alias, strategy, state }, seat) => ({
     seat, alias, strategy,
     feat: state.levels.featSite,
+    artifacts: artifactsOwned(state),
     army: armySize(state),
     population: population(state.levels),
     resources: Object.values(state.resources).reduce((a, b) => a + b, 0)

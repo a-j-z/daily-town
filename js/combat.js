@@ -1,25 +1,40 @@
 // Fighting and looting. No screen code.
 import { CONFIG } from "./config.js";
 
-// Every army at a site on the same day fights at once, each against all the others.
-// A side is {role: "defend" | "loot" | "conquer", soldiers}. Returns each with its strength and survivors.
+const KINDS = Object.keys(CONFIG.units);
+
+// Every army at a site on the same day fights at once, each against all the others. Each splits its
+// strength among its enemies in proportion to their size ("split fire"), so a side is only hurt by
+// what is aimed at it. A conqueror, or a defender facing one, loses r^(2 − r) of its units, where r is
+// the damage aimed at it over its own strength: the further ahead it is, the smaller its share of
+// losses. At r = 1 or more it is wiped out. Of those fighting to the death, only the strongest can
+// survive, and none does if two are equally strong. Looters aren't fighting to the death.
+// A side is {role: "defend" | "loot" | "conquer", soldiers, scouts}. Returns each with its strength,
+// and in `left` the survivors of each kind. All kinds on a side lose the same share.
 export function fight(sides) {
-  const { attack, defense } = CONFIG.soldier;
-  const rated = sides.map(s => ({ ...s, strength: s.soldiers * (s.role === "defend" ? defense : attack) }));
+  const rated = sides.map(s => ({ ...s, strength: KINDS.reduce((sum, k) =>
+    sum + (s[k] || 0) * CONFIG.units[k][s.role === "defend" ? "defense" : "attack"], 0) }));
   const total = rated.reduce((sum, s) => sum + s.strength, 0);
   const conquest = rated.some(s => s.role === "conquer");
+  const toTheDeath = side => side.role === "conquer" || (side.role === "defend" && conquest);
+  const strongest = side => rated.every(o => o === side || !toTheDeath(o) || o.strength < side.strength);
   return rated.map(side => {
-    const S = side.strength, E = total - S;
+    const r = pressure(side, rated, total);
     let keep = 1;
-    if (S && E) {
-      const toll = E * E / (S * S + E * E);
+    if (r) {
+      const toll = r * r / (1 + r * r);
       if (side.role === "loot") keep = 1 - toll;
       else if (side.role === "defend" && !conquest) keep = 1 - toll / 2;
-      else keep = S > E ? (S - E) / S : 0;
+      else keep = r < 1 ? 1 - r ** (2 - r) : 0;
     }
-    return { ...side, left: Math.round(side.soldiers * keep) };
+    if (toTheDeath(side) && !strongest(side)) keep = 0;
+    return { ...side, left: Object.fromEntries(KINDS.map(k => [k, Math.round((side[k] || 0) * keep)])) };
   });
 }
+
+// The damage aimed at a side, as a multiple of its own strength. Sides need only a `strength`.
+export const pressure = (side, sides, total = sides.reduce((sum, s) => sum + s.strength, 0)) =>
+  side.strength ? sides.reduce((sum, o) => o === side || !o.strength ? sum : sum + o.strength / (total - o.strength), 0) : 0;
 
 // What each surviving army carries off from a store of resources. `carries` has one number per army.
 // The load is split evenly between the resources; if one runs short, the others make it up.

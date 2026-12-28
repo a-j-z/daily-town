@@ -11,7 +11,8 @@ export function showHelp() {
   const tip = (icon, text) => `<div class="tip">${icon}<p>${text}</p></div>`;
   $("helpBody").innerHTML = `<div class="hero"><img src="${ART.feat3}" alt=""></div>`
     + tip(`<i class=i-hammer></i>`, `<strong>Build the greatest architectural feat.</strong> It takes ${stages} stages, and you have ${CONFIG.days} days.`)
-    + tip(`<i class=i-soldier></i>`, `<strong>Finish ahead of ${CONFIG.bots.length} rival towns.</strong> Feat stages count most, then your army, your population and your resources.`)
+    + tip(`<i class=i-soldier></i>`, `<strong>Finish ahead of ${CONFIG.bots.length} rival towns.</strong> Feat stages count most, then your army, artifacts, your population and your resources.`)
+    + tip(`<i class=i-artifact></i>`, `Later Feat stages need <strong>artifacts</strong>. Guards keep them on empty sites: send a scout to look, then a conquering army.`)
     + `<div class="key"><i class=i-moon></i><p><strong>Your orders happen on the next day.</strong> Make your choices, tap <b class="chip planChip">Plan</b> to check them, then tap <b class="chip nextChip">Next day</b>.</p></div>`
     + tip(`<img src="${ART.townCenter}" alt="">`, `Tap any tile in town to see what it does and how to upgrade it. A green level ▲ can be upgraded now, a red one can't. Soldiers are trained at the barracks.`)
     + tip(`<i class=i-grain></i>`, `Orders cost resources, your people and soldiers eat grain, and anything over your storage limit is lost.`)
@@ -73,13 +74,13 @@ const STEPS = [
   { part: 4, allow: "#close", done: closed("panel"),
     text: () => `Other buildings can only go ${CONFIG.levelsAboveTownCenter} levels above your town center. Upgrade it to go higher. Tap <b>×</b>.` },
   { part: 4, allow: tile("barracks"), done: opened("barracks"), text: () => "Now tap the barracks." },
-  { part: 4, allow: '[data-train="1"]', done: () => orders.train > 0,
-    text: () => `This is where soldiers are trained. Each costs resources once, then eats ${CONFIG.soldier.upkeep} grain every day. Tap <b>+1</b>.` },
+  { part: 4, allow: '[data-unit="soldiers"][data-train="1"]', done: () => orders.train > 0,
+    text: () => `This is where soldiers are trained. Each costs resources once, then eats ${CONFIG.units.soldiers.upkeep} grain every day. Tap <b>+1</b>.` },
   { part: 4, allow: "#close", done: closed("panel"),
     text: () => `Every building and field level also adds a person who eats ${CONFIG.populationUpkeep} grain a day. <i class=i-grain></i> Farms grow grain. If it runs out, soldiers leave. Tap <b>×</b>.` },
   { part: 5, show: TILES.map(t => t.id), allow: "#feat button", done: opened("featSite"),
     text: () => `<b>Your goal:</b> complete all ${CONFIG.featStages.length} stages of the Feat within ${CONFIG.days} days. Tap <b>Build</b>.` },
-  { part: 5, allow: "#close", done: closed("panel"), text: () => "Each stage costs more, and later ones need bigger storage. Tap <b>×</b>." },
+  { part: 5, allow: "#close", done: closed("panel"), text: () => "Each stage costs more, and later ones also need bigger storage and artifacts. Tap <b>×</b>." },
   { part: 5, next: "Start the real game",
     text: () => `${CONFIG.bots.length} rival towns are building too. Can you finish the Feat <b>and</b> place first? Remember: <b>Plan</b>, then <b>Next day</b>.` }
 ];
