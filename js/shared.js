@@ -14,12 +14,16 @@ const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 // The game being played. Other files read these directly and change them through the setters.
 export let match = newMatch(randomSeed());
 export let state = match.towns[0].state;   // my town; the tutorial swaps in a practice one
-export let orders = { upgrades: [], train: 0 };
+const noOrders = () => ({ upgrades: [], train: 0, march: [] });
+export let orders = noOrders();
 export const reports = [];   // one per finished day, oldest first
 export let seenHelp = false;
 export let tut = null;       // set while the tutorial runs
 
-export function setTown(town, newOrders = { upgrades: [], train: 0 }) { state = town; orders = newOrders; }
+export function setTown(town, newOrders = noOrders()) { state = town; orders = { ...noOrders(), ...newOrders }; }
+
+// What a place on the map is called.
+export const placeName = site => match.towns.find(t => t.state.site === site)?.alias ?? `Site ${site + 1}`;
 export function setMatch(next, newOrders) { match = next; setTown(next.towns[0].state, newOrders); }
 export function startNewMatch() { setMatch(newMatch(randomSeed())); }
 export function setSeenHelp(value) { seenHelp = value; }
@@ -35,7 +39,7 @@ export function save() {
 export function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (saved?.match?.towns?.[0]?.state?.levels?.featSite === undefined) return;
+    if (!saved?.match?.sites) return;   // saves from before marching start over
     setMatch(saved.match, saved.orders);
     seenHelp = saved.seenHelp;
     reports.push(...saved.reports);

@@ -1,8 +1,10 @@
 // The town view with its top and bottom bars.
 import { CONFIG } from "./config.js";
-import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown } from "./rules.js";
-import { $, RESOURCES, ART, state, orders, reports, tut, save } from "./shared.js";
-import { select, showReport, renderPlan } from "./panels.js";
+import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown, armySize, away } from "./rules.js";
+import { incoming } from "./match.js";
+import { $, RESOURCES, ART, match, state, orders, reports, tut, save } from "./shared.js";
+import { select, showReport, renderPlan, showResource } from "./panels.js";
+import { openMap } from "./globe.js";
 
 // ---------- Top bar, town and bottom bar ----------
 export function render() {
@@ -33,17 +35,25 @@ export function render() {
   const columns = Object.entries(RESOURCES).map(([id, [icon, name]], i) => {
     const have = left[id];
     const r = preview && preview.resources.find(x => x.res === id);
-    return `<div class="res" aria-label="${name}: ${have} of ${cap}${r ? `, tomorrow ${r.after}` : ""}"><span>${icon} ${have}</span>
+    return `<button type="button" class="res" data-res="${id}" aria-label="${name}: ${have} of ${cap}${r ? `, tomorrow ${r.after}` : ""}. Show details"${preview ? "" : " disabled"}><span>${icon} ${have}</span>
       <div class="bar${r && r.lost ? " full" : ""}">${r ? `<i class="soon" style="width:${width(Math.max(have, r.after))}%"></i>` : ""}<i style="width:${width(r ? Math.min(have, r.after) : have)}%"></i></div>
-      ${r ? `<small>Next day<br><span class="${r.lost || (id === "grain" && preview.army.deserted) ? "warn" : r.after < have ? "down" : ""}">${r.after >= have ? "+" : "−"}${Math.abs(r.after - have)} → ${r.after}${r.lost || (id === "grain" && preview.army.deserted) ? `<b class="flag" title="Warning">!</b>` : ""}</span></small>` : ""}</div>`;
+      ${r ? `<small>Next day<br><span class="${r.lost || (id === "grain" && preview.army.deserted) ? "warn" : r.after < have ? "down" : ""}">${r.after >= have ? "+" : "−"}${Math.abs(r.after - have)} → ${r.after}${r.lost || (id === "grain" && preview.army.deserted) ? `<b class="flag" title="Warning">!</b>` : ""}</span></small>` : ""}</button>`;
   }).join("");
   const pop = population(state.levels), popNext = pop + orders.upgrades.length;
   const trend = (now, then) => then === now ? now : `${now} → ${then}`;
   $("bar").innerHTML = `<div class="stock"><div class="people">
       <span><i class=i-people></i> <em>Population</em> ${trend(pop, popNext)}</span>
-      <span><i class=i-soldier></i> <em>Army</em> ${trend(state.soldiers, preview ? preview.army.after : state.soldiers)}</span>
+      <span><i class=i-soldier></i> <em>Army</em> ${trend(armySize(state), preview ? preview.army.after + preview.army.away : armySize(state))}${away(state) ? `<small>${away(state)} away</small>` : ""}</span>
     </div><div class="resrow">${columns}</div></div><div class="actions"><button type="button" id="reports">Reports</button>
     <button type="button" id="plan"><i class=i-moon></i> Plan</button></div>`;
+
+  // the next army due at my town, if one can be seen
+  const next = tut || state.over ? null : incoming(match, 0)[0];
+  $("alarm").hidden = !next;
+  if (next) {
+    $("alarm").textContent = `⚠️ Attack on day ${next.arrive}`;
+    $("alarm").dataset.site = match.towns[next.seat].state.site;
+  }
 
   renderPlan(preview, columns);
   save();
@@ -87,8 +97,12 @@ map.addEventListener("click", e => {
 });
 
 $("feat").addEventListener("click", e => { if (e.target.closest("button")) select("featSite"); });
+$("alarm").addEventListener("click", () => openMap(+$("alarm").dataset.site));
 $("bar").addEventListener("click", e => {
   if (e.target.closest("#reports")) return showReport(reports.length - 1);
-  if (e.target.closest("#plan")) { select(); $("planBox").showModal(); }
+  const res = e.target.closest(".res");
+  if (res) return showResource(res.dataset.res);
+  // the plan always opens at the top
+  if (e.target.closest("#plan")) { select(); $("planBox").showModal(); $("planBody").scrollTop = 0; }
 });
 if (typeof ResizeObserver !== "undefined") new ResizeObserver(place).observe(map);

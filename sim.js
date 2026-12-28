@@ -5,17 +5,18 @@ import { newMatch, playDay, resolveDay, standings } from "./js/match.js";
 
 const count = Number(process.argv[2]) || 200;
 const firstSeed = Number(process.argv[3]) || 1;
-const lineup = ["economy", ...CONFIG.bots];   // a bot takes my seat too
+const lineup = [CONFIG.extraBot, ...CONFIG.bots];   // a bot takes my seat too
 
 function run(seed) {
   let match = newMatch(seed, lineup);
-  const orders = [];
+  const orders = [], reports = [];
   while (!match.over) {
     const day = playDay(match);
     orders.push(day.orders);
+    reports.push(day.reports);
     match = day.match;
   }
-  return { match, orders };
+  return { match, orders, reports };
 }
 
 // The seed and the orders alone must rebuild the same match.
@@ -37,8 +38,13 @@ for (let seed = firstSeed; seed < firstSeed + count; seed++) {
   if (seed < firstSeed + 20) identical &&= replays(seed, played);
   const winners = rows.filter(r => r.place === 1).length;
   for (const row of rows) {
-    const t = totals[row.strategy] ||= { seats: 0, wins: 0, place: 0, feat: 0, army: 0, population: 0 };
+    const t = totals[row.strategy] ||= { seats: 0, wins: 0, place: 0, feat: 0, army: 0, population: 0, loot: 0, taken: 0, lost: 0 };
     t.seats++;
+    for (const day of played.reports) {
+      const r = day[row.seat];
+      t.lost += r.army.fell + r.army.fellAway;
+      for (const res of r.resources) { t.loot += res.brought; t.taken += res.taken; }
+    }
     if (row.place === 1) t.wins += 1 / winners;   // a shared win is split
     for (const key of ["place", "feat", "army", "population"]) t[key] += row[key];
   }
@@ -54,7 +60,10 @@ console.table(Object.fromEntries(Object.entries(totals).map(([name, t]) => [name
   place: +(t.place / t.seats).toFixed(2),
   "Feat stages": +(t.feat / t.seats).toFixed(2),
   army: Math.round(t.army / t.seats),
-  population: +(t.population / t.seats).toFixed(1)
+  population: +(t.population / t.seats).toFixed(1),
+  "loot home": Math.round(t.loot / t.seats),
+  "taken from": Math.round(t.taken / t.seats),
+  "killed": +(t.lost / t.seats).toFixed(1)
 }])));
 console.log(`Standings for seed ${firstSeed}:`);
 console.table(first.map(({ place, alias, strategy, feat, army, population, resources }) =>

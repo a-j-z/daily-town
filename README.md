@@ -26,8 +26,13 @@ GitHub Pages serves these files as they are, with no build step.
 | `js/config.js` | All game numbers |
 | `js/rules.js` | Town rules, including `resolveTown`. No screen code |
 | `js/match.js` | The match: `resolveDay` for all towns, standings. No screen code |
+| `js/combat.js` | Fighting and looting |
+| `js/march.js` | Send panel, march and battle cards |
+| `js/cards.js` | Card and table builders |
+| `js/map.js` | Sites, distances and town placement. No screen code |
 | `js/bots.js` | Bot players. No screen code |
 | `js/town.js` | Town view, top and bottom bars |
+| `js/globe.js` | The map screen |
 | `js/panels.js` | Building panels, plan, reports |
 | `js/tutorial.js` | Welcome, reset, tutorial |
 | `js/main.js` | Startup and next day |

@@ -1,5 +1,6 @@
 // Game rules and town layout. No screen code, so it also runs in Node.
 import { CONFIG } from "./config.js";
+import { travelDays } from "./map.js";
 
 // ---------- Names and town layout (grid column, row) ----------
 const TYPES = {
@@ -28,7 +29,8 @@ export function newState() {
     resources: { wood: s.resource, stone: s.resource, grain: s.resource },
     levels: Object.fromEntries(TILES.map(t => [t.id, isFeat(t) ? s.featLevel : s.buildingLevel])),
     featDays: [],
-    soldiers: s.soldiers,
+    soldiers: s.soldiers,   // the ones at home
+    armies: [],             // the ones marching: {to, soldiers, intent, sent, arrive, home, loot}
     over: false
   };
 }
@@ -37,6 +39,9 @@ export const produced = level => level ? CONFIG.production.base + CONFIG.product
 export const storageCap = level => CONFIG.storage.base + CONFIG.storage.perLevel * (level - 1);
 export const times = (cost, n) => Object.fromEntries(Object.entries(cost).map(([r, c]) => [r, c * n]));
 export const population = levels => Object.values(levels).reduce((sum, level) => sum + level, 0);
+export const away = state => state.armies.reduce((sum, a) => sum + a.soldiers, 0);
+export const armySize = state => state.soldiers + away(state);
+export const protectedAmount = level => CONFIG.protected.base + CONFIG.protected.perStorageLevel * (level - 1);
 
 export const typeOf = id => TILES.find(t => t.id === id);
 export const isFeat = t => t.type === "featSite";
@@ -97,13 +102,22 @@ export function checkTrain(state, orders, count = 1) {
   return { cost, reason };
 }
 
-// One town's day. Returns the new state and a report. The old state is left unchanged.
-// Order: pay for orders, upgrades and training finish, production, upkeep.
-// The match (match.js) runs this for every town. The next-day preview uses it for mine alone.
-export function resolveTown(state, orders) {
-  if (state.over) return { state, report: null };
+// How many soldiers at home aren't already ordered to march somewhere else.
+// Soldiers trained today can't march until tomorrow.
+export const freeToSend = (state, orders, to) => state.soldiers
+  - (orders.march || []).filter(m => m.to !== to).reduce((sum, m) => sum + m.soldiers, 0);
+
+// The days an army sent today would reach a site and get home again.
+export function trip(state, to) {
+  const days = travelDays(state.site, to);
+  return { days, arrive: state.day + days, home: state.day + 2 * days };
+}
+
+// One town's day, in two halves so that armies can fight in between.
+// First half: pay for orders, upgrades and training finish, armies leave. The old state is left unchanged.
+export function startDay(state, orders) {
   const next = JSON.parse(JSON.stringify(state));
-  const accepted = { upgrades: [], train: 0 };
+  const accepted = { upgrades: [], train: 0, march: [] };
   orders.upgrades.forEach(id => {
     if (!checkUpgrade(state, accepted, id).reason) accepted.upgrades.push(id);
   });
@@ -115,29 +129,70 @@ export function resolveTown(state, orders) {
     return { id, from: state.levels[id], level: next.levels[id] };
   });
   for (let i = state.levels.featSite; i < next.levels.featSite; i++) next.featDays.push(state.day);
+  next.resources = paid;
+  next.soldiers += accepted.train;
+  const departed = [];
+  for (const { to, soldiers, intent } of orders.march || []) {
+    const n = Math.min(soldiers, freeToSend(state, accepted, to));
+    if (n <= 0 || to === state.site || accepted.march.some(m => m.to === to)) continue;
+    accepted.march.push({ to, soldiers: n });
+    const { arrive, home } = trip(state, to);
+    const army = { to, soldiers: n, intent: intent === "conquer" ? "conquer" : "loot", sent: state.day, arrive, home, loot: null };
+    next.armies.push(army);
+    next.soldiers -= n;
+    departed.push({ ...army });
+  }
+  // What fighting does to this town is noted here for the report.
+  const day = { from: state, next, accepted, finished, departed, taken: { wood: 0, stone: 0, grain: 0 }, fell: 0, fellAway: 0 };
+  return day;
+}
+
+// Second half: armies get home, then production, the storage limit and upkeep.
+export function endDay(day) {
+  const { from: state, next, accepted, finished, departed, taken } = day;
+  const back = next.armies.filter(a => a.loot && a.home <= state.day + 1);
+  next.armies = next.armies.filter(a => !back.includes(a));
+  back.forEach(a => next.soldiers += a.soldiers);
   const cap = storageCap(next.levels.storage);
   const resources = Object.keys(next.resources).map(res => {
     const sources = TILES.filter(t => t.makes === res).map(t => produced(next.levels[t.id]));
     const made = sources.reduce((a, b) => a + b, 0);
+    const brought = back.reduce((sum, a) => sum + a.loot[res], 0);
     const before = state.resources[res];
-    const after = Math.min(cap, paid[res] + made);
+    const total = next.resources[res] + brought + made;
+    const after = Math.min(cap, total);
     next.resources[res] = after;
-    return { res, before, after, sources, made, spent: before - paid[res], lost: paid[res] + made - after };
+    return { res, before, after, sources, made, brought, taken: taken[res],
+      spent: before - (total - brought - made) - taken[res], lost: total - after };
   });
-  // Upkeep: the population eats first, then soldiers. Soldiers who can't be fed leave.
+  // Upkeep: the population eats first, then soldiers, wherever they are.
+  // Soldiers who can't be fed leave, those at home first.
   const { upkeep } = CONFIG.soldier;
   const grain = resources.find(r => r.res === "grain");
   grain.popAte = Math.min(grain.after, population(next.levels) * CONFIG.populationUpkeep);
   grain.after -= grain.popAte;
-  const mustFeed = next.soldiers + accepted.train;
-  next.soldiers = Math.min(mustFeed, Math.floor(grain.after / upkeep));
-  grain.eaten = next.soldiers * upkeep;
+  const deserted = Math.max(0, armySize(next) - Math.floor(grain.after / upkeep));
+  let leaving = deserted;
+  for (const group of [next, ...next.armies]) {
+    const n = Math.min(group.soldiers, leaving);
+    group.soldiers -= n;
+    leaving -= n;
+  }
+  next.armies = next.armies.filter(a => a.soldiers);
+  grain.eaten = armySize(next) * upkeep;
   grain.after -= grain.eaten;
   next.resources.grain = grain.after;
-  const army = { before: state.soldiers, trained: accepted.train, after: next.soldiers,
+  const army = { before: state.soldiers, awayBefore: away(state), trained: accepted.train,
     cost: times(soldierCost(state.levels.barracks), accepted.train),
-    deserted: mustFeed - next.soldiers, eaten: grain.eaten };
+    sent: departed.reduce((sum, a) => sum + a.soldiers, 0), back: back.reduce((sum, a) => sum + a.soldiers, 0),
+    fell: day.fell, fellAway: day.fellAway, deserted, eaten: grain.eaten, after: next.soldiers, away: away(next) };
   if (state.day >= CONFIG.days) next.over = true;
   else next.day += 1;
-  return { state: next, report: { day: state.day, cap, finished, resources, army, over: next.over } };
+  const returned = back.map(a => ({ from: a.to, soldiers: a.soldiers, loot: a.loot }));
+  return { state: next, report: { day: state.day, cap, finished, departed, returned, resources, army, over: next.over } };
+}
+
+// A whole day with no fighting. It powers the next-day preview, which uses my town alone.
+export function resolveTown(state, orders) {
+  return state.over ? { state, report: null } : endDay(startDay(state, orders));
 }

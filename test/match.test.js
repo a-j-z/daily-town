@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CONFIG } from "../js/config.js";
 import { resolveTown, queued } from "../js/rules.js";
-import { newMatch, playDay, resolveDay, standings } from "../js/match.js";
+import { newMatch, playDay, resolveDay, standings, botView } from "../js/match.js";
 import { botOrders } from "../js/bots.js";
 
-const bots = Array(8).fill("economy");
+
+const bots = [...CONFIG.bots, CONFIG.extraBot];
 const none = { upgrades: [], train: 0 };
 const playOut = match => {
   while (!match.over) match = playDay(match, none).match;
@@ -31,7 +32,7 @@ test("my town resolves as it would alone, which is what the preview shows", () =
   const alone = resolveTown(match.towns[0].state, orders);
   const together = playDay(match, orders);
   assert.deepEqual(together.match.towns[0].state, alone.state);
-  assert.deepEqual(together.reports[0], alone.report);
+  assert.deepEqual(together.reports[0], { ...alone.report, news: [], battles: [], incoming: [] });
   assert.equal(match.day, 1, "the old match is left alone");
 });
 
@@ -67,12 +68,13 @@ test("every bot order is one the rules accept", () => {
   for (let seed = 1; seed <= 20; seed++) {
     let match = newMatch(seed, bots);
     while (!match.over) {
-      for (const town of match.towns) {
-        const orders = botOrders(town.strategy, town.state, town.traits);
+      match.towns.forEach((town, seat) => {
+        const orders = botOrders(town.strategy, botView(match, seat), town.traits);
         const { state, report } = resolveTown(town.state, orders);
         for (const id of orders.upgrades) assert.equal(state.levels[id], town.state.levels[id] + queued(orders, id));
         assert.equal(report.army.trained, orders.train);
-      }
+        assert.equal(report.army.sent, (orders.march || []).reduce((sum, m) => sum + m.soldiers, 0));
+      });
       match = playDay(match, none).match;
     }
   }
