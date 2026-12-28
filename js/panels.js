@@ -71,20 +71,27 @@ function armyCard(a, cancel) {
 }
 
 // Shut until tapped. Its heading still says how the amount changed, and flags any loss.
+// The rows come in the order the rules apply them, each with the amount left after it:
+// orders are paid, raiders take, armies get home, production, the storage limit, then upkeep.
 function resourceTable(r, army) {
   const units = army.cost[r.res] || 0;
-  const minus = (label, n) => n ? [[label, `−${n}`]] : [];
+  let running = r.before;
+  const row = (label, change) => {
+    running += change;
+    return [label, change < 0 ? `−${-change}` : `+${change}`, `→ ${running}`];
+  };
+  const some = (label, change) => change ? [row(label, change)] : [];
   return table([], [
-    ["Starting amount", r.before],
-    ...minus(`<span class="warn">Taken by raiders</span>`, r.taken),
-    ...minus("Population upkeep", r.popAte),
-    ...minus("Unit upkeep", r.eaten),
-    ...minus("Spent on upgrades", r.spent - units),
-    ...minus("Spent on units", units),
-    ["Production", `+${r.made}`],
-    ...(r.brought ? [["Brought home", `+${r.brought}`]] : []),
-    ...minus(`<span class="warn">Lost, storage full</span>`, r.lost)
-  ], ["Total", r.after]);
+    ["Starting amount", "", r.before],
+    ...some("Spent on upgrades", units - r.spent),
+    ...some("Spent on units", -units),
+    ...some(`<span class="warn">Taken by raiders</span>`, -(r.taken || 0)),
+    ...some("Brought home", r.brought),
+    row("Production", r.made),
+    ...some(`<span class="warn">Lost, storage full</span>`, -r.lost),
+    ...some("Population upkeep", -(r.popAte || 0)),
+    ...some("Unit upkeep", -(r.eaten || 0))
+  ], ["Total", "", r.after]);
 }
 
 function resourceCard(r, army, planning) {

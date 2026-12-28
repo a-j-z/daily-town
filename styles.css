@@ -491,3 +491,8 @@ body.tut button.res{opacity:1}   /* the tutorial points at them, so they aren't 
 #resBody .total td{border-top:2px solid #eedfc2;font-size:1rem}
 #resBox nav{justify-content:flex-end;border:0;padding:8px 10px 12px}
 #resClose{width:48px;height:48px;min-width:0;border:2.5px solid #5e3b27;border-radius:50%;background:#9a6744;color:#fff;font-size:1.6rem;box-shadow:0 4px 0 #5e3b27;cursor:pointer}
+
+/* resource tables: what changed, then the amount left after it */
+.amount td+td{white-space:nowrap;width:1%}
+.amount td:nth-child(2){padding-right:10px}
+.amount td:nth-child(3){font-weight:900}
