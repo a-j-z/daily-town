@@ -124,6 +124,17 @@ export function checkTrain(state, orders, count = 1, kind = "soldiers") {
 export const freeToSend = (state, orders, to, kind = "soldiers") => state[kind]
   - (orders.march || []).filter(m => m.to !== to).reduce((sum, m) => sum + (m[kind] || 0), 0);
 
+// The latest count of a site's guards among what a town has seen there, as {day, count}, or null.
+export const guardsSeen = ({ scout, visit, relics } = {}) =>
+  [[scout, scout?.guards], [relics, relics?.guards], [visit, visit?.soldiers]]
+    .filter(([, count]) => count != null)
+    .map(([{ day }, count]) => ({ day, count }))
+    .sort((a, b) => b.day - a.day)[0] || null;
+
+// How many that could be by a later day, when they have grown back some. `seen` is from guardsSeen.
+export const guardsBy = (seen, day, holdsArtifact) =>
+  Math.min(CONFIG.guards[holdsArtifact ? "lair" : "plain"][1], seen.count + (day - seen.day) * CONFIG.guards.regrow);
+
 // The days an army sent today would reach a site and get home again.
 export function trip(state, to) {
   const days = travelDays(state.site, to);

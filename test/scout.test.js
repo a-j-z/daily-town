@@ -10,7 +10,7 @@ import { SITES, travelDays } from "../js/map.js";
 function quiet(seed) {
   const match = newMatch(seed, Array(8).fill(null));
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 100, stone: 100, grain: 200 });
-  match.guarded = {};
+  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0, plain: 0 });
   return match;
 }
 // Me and a town a given number of days away.
@@ -97,13 +97,13 @@ test("scouts sent alone aren't seen on the way, soldiers are", () => {
   assert.equal(incoming(resolveDay(match, [send(site, 5, 3)]).match, seat).length, 1);
 });
 
-test("one scout finds what an empty site holds", () => {
+test("scouts alone at a site are noticed by nobody there", () => {
   const match = quiet(1);
   const me = match.towns[0].state;
-  me.scouts = 1;
+  me.scouts = 3;
   const site = SITES.findIndex((_, s) => match.sites[s] && travelDays(me.site, s) === 1);
   match.sites[site] = { wood: 50, stone: 60, grain: 70 };
-  const out = resolveDay(match, [send(site, 0, 1)]);
+  const out = resolveDay(match, [send(site, 0, 3)]);
   assert.deepEqual(out.reports[0].battles, []);
   assert.deepEqual(out.reports[0].scouted[0].resources, { wood: 50, stone: 60, grain: 70 });
 });

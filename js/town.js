@@ -58,7 +58,7 @@ export function render() {
   $("bar").innerHTML = `<div class="stock"><div class="people${scouts || scoutsNext ? " many" : ""}">
       <span><i class=i-people></i> <em>Population</em> ${trend(pop, popNext)}</span>
       <span><i class=i-soldier></i> <em>Army</em> ${trend(armySize(state), preview ? preview.army.soldiers.after + preview.army.soldiers.away : armySize(state))}${away(state) ? `<small>${away(state)} away</small>` : ""}</span>
-      ${scouts || scoutsNext ? `<span><i class=i-scout></i> <em>Scouts</em> ${trend(scouts, scoutsNext)}</span>` : ""}
+      ${scouts || scoutsNext ? `<span><i class=i-scout></i> <em>Scouts</em> ${trend(scouts, scoutsNext)}${away(state, "scouts") ? `<small>${away(state, "scouts")} away</small>` : ""}</span>` : ""}
     </div><div class="resrow">${columns}</div></div><div class="actions"><button type="button" id="reports">Reports</button>
     <button type="button" id="plan"><i class=i-moon></i> Plan</button></div>`;
 

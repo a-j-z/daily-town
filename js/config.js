@@ -20,13 +20,18 @@ export const CONFIG = {
     scouts: { cost: { wood: 15, grain: 5 }, upkeep: 1, attack: 2, defense: 2, carry: 0 }
   },
   barracksDiscount: 0.10,   // off every unit, per barracks level above 1
-  // Surviving scouts needed to see a town's buildings and resources, and the artifacts it holds.
+  // Surviving scouts needed to see more than the first thing. At a town one scout sees who is home,
+  // then come buildings and resources, then artifacts. At a site: its guards, its stores, artifacts.
   scouting: { detail: 3, artifacts: 5 },
-  // They lie at empty sites behind neutral guards, who fight like soldiers and grow back after losses.
+  // Every site without a town has neutral guards, who fight like soldiers and grow back after losses.
+  // A site with an artifact has a `lair` number of them. Any other has the lowest of `plainRolls`
+  // rolls between the `plain` numbers, so usually few and now and then as many as a lair. Looters wipe
+  // them out to the last only with `overrun` times their strength.
+  guards: { lair: [5, 20], plain: [1, 15], plainRolls: 3, regrow: 1, overrun: 3 },
   // `carry` is the room one takes up in an army's load.
-  artifacts: { count: 8, guards: [10, 30], regrow: 2, carry: 100 },
+  artifacts: { count: 8, carry: 100 },
   // Every site without a town gathers wood, stone and grain, and can be looted.
-  siteResources: { startMax: 100, perDay: 10, max: 100 },
+  siteResources: { startMax: 100, perDay: 20, max: 300 },
   featStages: [
     { wood: 200, stone: 200, grain: 100 },
     { wood: 400, stone: 400, grain: 200 },

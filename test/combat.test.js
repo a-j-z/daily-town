@@ -58,7 +58,7 @@ test("loot is split evenly between resources and shared by carry", () => {
 function quiet(seed = 1) {
   const match = newMatch(seed, Array(8).fill(null));
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 100, stone: 100, grain: 200 });
-  match.guarded = {};
+  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0, plain: 0 });
   return match;
 }
 const run = (match, ...days) => days.reduce((m, orders) => resolveDay(m, orders).match, match);
@@ -147,14 +147,14 @@ test("each report's sums add up, for soldiers and resources", () => {
   }
 });
 
-test("sites gather 10 a day up to 100, and start with 0 to 100", () => {
+test("sites gather 20 a day up to 300, and start with 0 to 100", () => {
   const match = quiet();
   const stocks = match.sites.filter(Boolean);
   assert.equal(stocks.length, 88);
   assert.ok(stocks.every(s => Object.values(s).every(n => n >= 0 && n <= 100)));
   const site = match.sites.findIndex(Boolean);
   const later = run(match, ...Array(30).fill([]));
-  assert.deepEqual(later.sites[site], { wood: 100, stone: 100, grain: 100 });
+  assert.deepEqual(later.sites[site], { wood: 300, stone: 300, grain: 300 });
 });
 
 test("an army can loot an empty site", () => {
@@ -164,7 +164,7 @@ test("an army can loot an empty site", () => {
   match.sites[site] = { wood: 80, stone: 80, grain: 80 };
   const out = resolveDay(match, [march(site, 30)]);
   assert.deepEqual(out.reports[0].battles[0].sides[0].took, { wood: 80, stone: 80, grain: 80 });
-  assert.deepEqual(out.match.sites[site], { wood: 10, stone: 10, grain: 10 });
+  assert.deepEqual(out.match.sites[site], { wood: 20, stone: 20, grain: 20 });
   const home = resolveDay(out.match, []);
   assert.deepEqual(home.reports[0].resources.map(r => r.brought), [80, 80, 80]);
 });

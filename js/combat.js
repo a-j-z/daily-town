@@ -9,7 +9,9 @@ const KINDS = Object.keys(CONFIG.units);
 // the damage aimed at it over its own strength: the further ahead it is, the smaller its share of
 // losses. At r = 1 or more it is wiped out. Of those fighting to the death, only the strongest can
 // survive, and none does if two are equally strong. Looters aren't fighting to the death.
-// A side is {role: "defend" | "loot" | "conquer", soldiers, scouts}. Returns each with its strength,
+// A defender facing only looters loses half what a looter would. One with `overrun` set (neutral
+// guards) is wiped out instead if the looters' strength, counted together, is that many times its own.
+// A side is {role: "defend" | "loot" | "conquer", soldiers, scouts, overrun}. Returns each with its strength,
 // and in `left` the survivors of each kind. All kinds on a side lose the same share.
 export function fight(sides) {
   const rated = sides.map(s => ({ ...s, strength: KINDS.reduce((sum, k) =>
@@ -24,7 +26,7 @@ export function fight(sides) {
     if (r) {
       const toll = r * r / (1 + r * r);
       if (side.role === "loot") keep = 1 - toll;
-      else if (side.role === "defend" && !conquest) keep = 1 - toll / 2;
+      else if (side.role === "defend" && !conquest) keep = side.overrun && total - side.strength >= side.overrun * side.strength ? 0 : 1 - toll / 2;
       else keep = r < 1 ? 1 - r ** (2 - r) : 0;
     }
     if (toTheDeath(side) && !strongest(side)) keep = 0;

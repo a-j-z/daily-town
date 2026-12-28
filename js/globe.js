@@ -2,8 +2,10 @@
 import { CONFIG } from "./config.js";
 import { SITES, arc, travelDays } from "./map.js";
 import { mapView, incoming } from "./match.js";
-import { $, ART, match, state, placeName } from "./shared.js";
-import { openSend, planned } from "./march.js";
+import { $, ART, match, state, orders, placeName } from "./shared.js";
+import { freeToSend, trip } from "./rules.js";
+import { openSend, planned, unsend } from "./march.js";
+import { render } from "./town.js";
 import { summary, showIntel, age } from "./intel.js";
 import { units } from "./cards.js";
 
@@ -176,7 +178,7 @@ function draw() {
 function news(site) {
   const coming = threat(site), mine = sending(site);
   return (coming ? `<br><b class="bad">Their army attacks you on day ${coming.arrive}</b>` : "")
-    + (mine ? `<br><b>${units(mine)} ${planned(site) ? "ordered here" : "marching here"}: ${mine.intent}</b>` : "");
+    + (mine ? `<br><b>${units(mine)} ${planned(site) ? "ordered here" : "marching here"}${mine.soldiers ? `: ${mine.intent}` : ""}</b>` : "");
 }
 
 function info() {
@@ -211,6 +213,7 @@ function choose(site) {
   chosen = site;
   $("siteInfo").innerHTML = info();
   sendButton();
+  scoutButton();
   document.querySelectorAll("#townList button").forEach(el => el.classList.toggle("on", +el.dataset.site === site));
   draw();
 }
@@ -245,6 +248,27 @@ function fit() {
 function sendButton() {
   $("mapSend").disabled = match.over || chosen === null || chosen === home().site;
   $("mapSend").textContent = chosen !== null && planned(chosen) ? "Change orders" : "Send units";
+}
+
+// One scout, sent with a single tap. A second tap takes it back.
+const loneScout = order => order?.scouts === 1 && !order.soldiers;
+function scoutButton() {
+  const away = chosen !== null && chosen !== home().site;
+  const order = away ? planned(chosen) : null;
+  const free = away ? freeToSend(state, orders, chosen, "scouts") - (order?.scouts || 0) : 0;
+  const undo = loneScout(order);
+  $("mapScout").disabled = match.over || !away || trip(state, chosen).arrive > CONFIG.days + 1 || (!undo && free < 1);
+  $("mapScout").textContent = undo ? "Unsend scout" : order?.scouts ? "Add a scout"
+    : away && free < 1 ? "No scouts free" : "Send 1 scout";
+}
+
+function sendScout() {
+  const order = planned(chosen);
+  if (loneScout(order)) unsend(chosen);
+  else if (order) order.scouts++;
+  else orders.march.push({ to: chosen, soldiers: 0, scouts: 1, intent: "loot" });
+  render();
+  refresh();
 }
 
 function refresh() {
@@ -298,6 +322,7 @@ canvas.addEventListener("pointercancel", () => start = null);
 
 $("mapButton").addEventListener("click", () => openMap());
 $("mapSend").addEventListener("click", () => openSend(chosen, refresh));
+$("mapScout").addEventListener("click", sendScout);
 $("mapClose").addEventListener("click", () => box.close());
 $("mapHome").addEventListener("click", () => { choose(null); turnTo(home().site); });
 $("townList").addEventListener("click", e => {

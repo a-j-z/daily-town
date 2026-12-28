@@ -39,7 +39,7 @@ export function save() {
 export function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (!saved?.match?.guarded) return;   // saves from before artifacts start over
+    if (!saved?.match?.guards) return;   // saves from before every site had guards start over
     setMatch(saved.match, saved.orders);
     seenHelp = saved.seenHelp;
     reports.push(...saved.reports);

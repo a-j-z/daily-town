@@ -12,7 +12,7 @@ export function showHelp() {
   $("helpBody").innerHTML = `<div class="hero"><img src="${ART.feat3}" alt=""></div>`
     + tip(`<i class=i-hammer></i>`, `<strong>Build the greatest architectural feat.</strong> It takes ${stages} stages, and you have ${CONFIG.days} days.`)
     + tip(`<i class=i-soldier></i>`, `<strong>Finish ahead of ${CONFIG.bots.length} rival towns.</strong> Feat stages count most, then your army, artifacts, your population and your resources.`)
-    + tip(`<i class=i-artifact></i>`, `Later Feat stages need <strong>artifacts</strong>. Guards keep them on empty sites: send a scout to look, then a conquering army.`)
+    + tip(`<i class=i-artifact></i>`, `Later Feat stages need <strong>artifacts</strong>. Guards keep them on empty sites: ${CONFIG.scouting.artifacts} scouts can find one, then a conquering army takes it.`)
     + `<div class="key"><i class=i-moon></i><p><strong>Your orders happen on the next day.</strong> Make your choices, tap <b class="chip planChip">Plan</b> to check them, then tap <b class="chip nextChip">Next day</b>.</p></div>`
     + tip(`<img src="${ART.townCenter}" alt="">`, `Tap any tile in town to see what it does and how to upgrade it. A green level ▲ can be upgraded now, a red one can't. Soldiers are trained at the barracks.`)
     + tip(`<i class=i-grain></i>`, `Orders cost resources, your people and soldiers eat grain, and anything over your storage limit is lost.`)

@@ -9,31 +9,32 @@ import { SITES, travelDays } from "../js/map.js";
 function quiet(seed = 1) {
   const match = newMatch(seed, Array(8).fill(null));
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 100, stone: 100, grain: 200 });
-  match.guarded = {};
+  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0, plain: 0 });
   return match;
 }
 const nearSite = match => SITES.findIndex((_, s) => match.sites[s] && travelDays(match.towns[0].state.site, s) === 1);
-const lair = (guards, full = guards) => ({ artifacts: 1, guards, full });
+const lair = (guards, full = guards) => ({ artifacts: 1, guards, full, plain: 3 });
 const send = (to, soldiers, intent = "conquer", scouts = 0) => [{ upgrades: [], train: 0, march: [{ to, soldiers, scouts, intent }] }];
 // A lair one day from me, and soldiers to send there.
 function setup(guards, soldiers, stock = 0) {
   const match = quiet(), site = nearSite(match);
-  match.guarded[site] = lair(guards);
+  match.guards[site] = lair(guards);
   match.sites[site] = { wood: stock, stone: stock, grain: stock };
   Object.assign(match.towns[0].state, { soldiers, scouts: 5 });
   return { match, site };
 }
 
-test("8 artifacts lie at 8 empty sites behind 10 to 30 guards", () => {
+test("every empty site has guards, and 8 of them have more and an artifact", () => {
   for (let seed = 1; seed <= 50; seed++) {
-    const { guarded, sites } = newMatch(seed);
-    const lairs = Object.entries(guarded);
-    assert.equal(lairs.length, CONFIG.artifacts.count);
-    for (const [site, { artifacts, guards, full }] of lairs) {
-      assert.ok(sites[site], "not under a town");
-      assert.equal(artifacts, 1);
-      assert.equal(guards, full);
-      assert.ok(full >= 10 && full <= 30);
+    const { guards, sites } = newMatch(seed);
+    assert.deepEqual(guards.map(g => !g), sites.map(s => !s), "guards wherever there is no town");
+    const empty = guards.filter(Boolean);
+    assert.equal(empty.filter(g => g.artifacts).length, CONFIG.artifacts.count);
+    for (const g of empty) {
+      const [low, high] = CONFIG.guards[g.artifacts ? "lair" : "plain"];
+      assert.equal(g.guards, g.full);
+      assert.ok(g.full >= low && g.full <= high);
+      assert.ok(g.plain >= CONFIG.guards.plain[0] && g.plain <= CONFIG.guards.plain[1]);
     }
   }
 });
@@ -46,40 +47,78 @@ test("a conquering army that beats the guards takes the artifact, at the cost of
   assert.equal(mine.lost.soldiers, 7);    // 300 against 120: r = 0.4
   const load = Object.values(mine.took).reduce((a, b) => a + b, 0);
   assert.equal(load, 23 * 20 - 100);      // room for 360 after the artifact
-  assert.equal(out.match.guarded[site], undefined);
+  assert.deepEqual(out.match.guards[site], { artifacts: 0, guards: 1, full: 3, plain: 3 }, "an ordinary guard comes back");
   assert.equal(out.match.towns[0].state.artifacts, 0, "still on the way");
   const home = resolveDay(out.match, []);
   assert.equal(home.match.towns[0].state.artifacts, 1);
   assert.equal(home.reports[0].returned[0].artifacts, 1);
 });
 
-test("fewer than 5 survivors can't carry it, and the guards grow back 2 a day", () => {
+test("fewer than 5 survivors can't carry it, and the guards grow back 1 a day", () => {
   const { match, site } = setup(5, 8);
   const out = resolveDay(match, send(site, 8));   // 80 against 60: 2 survive
   const mine = out.reports[0].battles[0].sides.find(s => s.seat === 0);
   assert.equal(mine.artifacts, 0);
-  assert.deepEqual(out.match.guarded[site], { artifacts: 1, guards: 2, full: 5 });
+  assert.deepEqual(out.match.guards[site], { artifacts: 1, guards: 1, full: 5, plain: 3 });
   assert.deepEqual(out.match.towns[0].seen[site].relics, { day: 2, artifacts: 1, guards: 0 });
-  assert.equal(resolveDay(resolveDay(out.match, []).match, []).match.guarded[site].guards, 5);
+  const later = [1, 2, 3, 4, 5].reduce(m => resolveDay(m, []).match, out.match);
+  assert.equal(later.guards[site].guards, 5);
 });
 
-test("a looting army takes no artifact, and wears the guards down", () => {
-  const { match, site } = setup(10, 40);
-  const out = resolveDay(match, send(site, 40, "loot"));
-  assert.equal(out.reports[0].battles[0].sides.find(s => s.seat === 0).artifacts, 0);
-  assert.equal(out.match.guarded[site].artifacts, 1);
-  assert.ok(out.match.guarded[site].guards < 10);
+const mineIn = out => out.reports[0].battles[0].sides.find(s => s.seat === 0);
+
+test("looters take no artifact while a guard is left, and learn nothing of it", () => {
+  const { match, site } = setup(10, 35);
+  const out = resolveDay(match, send(site, 35, "loot"));   // 350 against 120: not quite 3 to 1
+  assert.equal(mineIn(out).artifacts, 0);
+  assert.equal(out.match.guards[site].artifacts, 1);
+  assert.equal(out.match.guards[site].guards, 7);          // 6 left, and 1 grows back
+  assert.equal(out.reports[0].battles[0].left, undefined);
+  assert.equal(out.match.towns[0].seen[site].relics, undefined);
+  assert.equal(out.match.towns[0].seen[site].visit.soldiers, 6);
 });
 
-test("a lone scout slips past the guards and sees them", () => {
-  const { match, site } = setup(12, 0);
-  const out = resolveDay(match, send(site, 0, "loot", 1));
-  assert.equal(out.reports[0].battles.length, 0);
-  const [report] = out.reports[0].scouted;
-  assert.equal(report.artifacts, 1);
-  assert.equal(report.guards, 12);
-  assert.equal(out.match.towns[0].state.armies[0].scouts, 1);
-  assert.deepEqual(out.match.towns[0].seen[site].relics, { day: 2, artifacts: 1, guards: 12 });
+test("looters with 3 times the guards' strength wipe them out and take the artifact", () => {
+  const { match, site } = setup(10, 36);
+  const out = resolveDay(match, send(site, 36, "loot"));   // 360 against 120
+  assert.equal(out.reports[0].battles[0].sides[0].lost.soldiers, 10);
+  assert.equal(mineIn(out).artifacts, 1);
+  assert.equal(out.match.guards[site].artifacts, 0);
+  assert.equal(out.match.towns[0].seen[site].relics.artifacts, 0);
+});
+
+test("of two looting armies the stronger takes the artifact, and neither of two equals", () => {
+  const at = (mine, theirs) => {
+    const { match, site } = setup(5, 0);
+    [mine, theirs].forEach((soldiers, seat) => match.towns[seat].state.armies = [{ to: site, soldiers, scouts: 0,
+      intent: "loot", sent: match.day, arrive: match.day + 1, home: match.day + 2, loot: null, artifacts: 0 }]);
+    return resolveDay(match, []).reports[0].battles[0].sides.filter(s => s.role === "loot").map(s => s.artifacts);
+  };
+  assert.deepEqual(at(100, 90), [1, 0]);
+  assert.deepEqual(at(100, 100), [0, 0]);
+});
+
+test("a wiped out army learns nothing of an artifact", () => {
+  const { match, site } = setup(30, 5);
+  const out = resolveDay(match, send(site, 5));
+  assert.equal(out.reports[0].battles[0].left, undefined);
+  assert.equal(out.match.towns[0].seen[site].relics, undefined);
+});
+
+test("scouts slip past guards; 1 counts them, 3 see the stores, 5 find the artifact", () => {
+  const report = scouts => {
+    const { match, site } = setup(12, 0, 50);
+    const out = resolveDay(match, send(site, 0, "loot", scouts));
+    assert.equal(out.reports[0].battles.length, 0);
+    assert.equal(out.match.towns[0].state.armies[0].scouts, scouts);
+    return { ...out.reports[0].scouted[0], memory: out.match.towns[0].seen[site] };
+  };
+  const one = report(1), three = report(3), five = report(5);
+  assert.deepEqual([one.guards, one.resources, one.artifacts], [12, undefined, undefined]);
+  assert.deepEqual([three.guards, three.resources, three.artifacts], [12, { wood: 50, stone: 50, grain: 50 }, undefined]);
+  assert.deepEqual([five.guards, five.artifacts], [12, 1]);
+  assert.equal(three.memory.relics, undefined);
+  assert.deepEqual(five.memory.relics, { day: 2, artifacts: 1, guards: 12 });
 });
 
 // My town, and a neighbour one day away who holds artifacts.
@@ -109,6 +148,13 @@ test("artifacts stay while any defender remains", () => {
   assert.equal(out.match.towns[seat].state.artifacts, 1);
   const raid = resolveDay(match, send(site, 100, "loot"));
   assert.equal(raid.match.towns[seat].state.artifacts, 1);
+});
+
+test("looters can carry an artifact out of a town where nobody is home", () => {
+  const { match, seat, site } = holder(1, 0);
+  const out = resolveDay(match, send(site, 10, "loot"));
+  assert.equal(out.match.towns[seat].state.artifacts, 0);
+  assert.equal(out.match.towns[0].state.armies[0].artifacts, 1);
 });
 
 test("a town's artifacts take 5 surviving scouts to see", () => {

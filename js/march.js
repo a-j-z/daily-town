@@ -1,9 +1,9 @@
 // Sending soldiers out, and the cards that tell what marching armies did.
 import { CONFIG } from "./config.js";
-import { UNITS, headcount, freeToSend, trip } from "./rules.js";
+import { UNITS, headcount, freeToSend, trip, guardsSeen, guardsBy } from "./rules.js";
 import { $, match, state, orders, placeName } from "./shared.js";
 import { pressure } from "./combat.js";
-import { card, table, amounts, count, units, relics } from "./cards.js";
+import { card, table, amounts, count, units, relics, editable } from "./cards.js";
 import { summary, showIntel, known } from "./intel.js";
 import { render } from "./town.js";
 
@@ -23,12 +23,41 @@ let draft = null, existing = false, done = () => {};
 // Soldiers who must survive to carry one artifact.
 const CARRIERS = CONFIG.artifacts.carry / CONFIG.units.soldiers.carry;
 
+const isTown = to => match.towns.some(t => t.state.site === to);
+
+// A looting army only gets an artifact if it leaves no defender alive, which takes far greater
+// numbers. Where one is known to be, this says whether the army is big enough: `warning` if not.
+function lootNote(to, group, intent) {
+  const seen = known(to);
+  if (intent !== "loot" || !seen?.relics?.artifacts || !group.soldiers) return {};
+  const caution = text => ({ warning: `<b>⚠️ You likely won't get the artifact.</b> ${text}` });
+  if (isTown(to)) return caution("Looters only get a town's artifact if nobody is left to defend it. Choose Conquer.");
+  // As many as could be there on arrival.
+  const guards = guardsBy(guardsSeen(seen), trip(state, to).arrive, true);
+  const { soldiers, scouts } = CONFIG.units;
+  const needed = Math.max(CARRIERS + 1,
+    Math.ceil((CONFIG.guards.overrun * guards * soldiers.defense - group.scouts * scouts.attack) / soldiers.attack));
+  return group.soldiers >= needed
+    ? { fine: `<p>That should overwhelm up to ${count(guards, "guard")}, so you would take the artifact even while looting.</p>` }
+    : caution(`Looters need every guard dead: ${needed} soldiers against ${count(guards, "guard")}. Send more, or choose Conquer.`);
+}
+
+// What scouts in this army would learn, if they survive.
+function scoutNote(to, n) {
+  if (!n) return "";
+  const { detail, artifacts } = CONFIG.scouting;
+  const rows = isTown(to)
+    ? [["Soldiers and scouts at home", 1], ["Buildings and stored resources", detail], ["Artifacts held", artifacts]]
+    : [["Number of guards", 1], ["Stored resources", detail], ["Whether there is an artifact", artifacts]];
+  return `<div class="sees"><p>If ${n === 1 ? "your scout survives" : `all ${n} scouts survive`}, you will see:</p><ul>${rows.map(([what, need]) =>
+    n >= need ? `<li>✅ ${what}</li>` : `<li class="no">❌ ${what} <small>needs ${need}</small></li>`).join("")}</ul></div>`;
+}
+
 // Whether scouts sent alone would be noticed, and what an army can expect.
 function hint(to, group, intent) {
-  const town = match.towns.some(t => t.state.site === to);
-  if (known(to)?.relics?.artifacts && group.soldiers)
-    return intent === "conquer" ? `To take an artifact you must beat every defender and have ${CARRIERS} soldiers left to carry it.`
-      : "A looting army leaves artifacts behind. Choose Conquer to take one.";
+  const town = isTown(to);
+  if (known(to)?.relics?.artifacts && group.soldiers && intent === "conquer")
+    return `To take an artifact you must beat every defender and have ${CARRIERS} soldiers left to carry it.`;
   if (town && group.scouts && !group.soldiers)
     return "Scouts alone go unnoticed if the town has fewer scouts than you send.";
   if (town && group.soldiers && trip(state, to).days > 1) return "They will see your army coming, but not how big it is.";
@@ -53,15 +82,20 @@ function draw() {
     : !headcount(max) ? "Nobody is free. Train units at the barracks; they can march from the next day."
     : home > CONFIG.days + 1 ? "They won't be home before the game ends, so their loot won't count." : "";
   const seen = summary(to);
+  const loot = lootNote(to, draft, intent);
+  $("sendWarn").hidden = !loot.warning;
+  $("sendWarn").innerHTML = loot.warning || "";
   $("sendTitle").textContent = `Send to ${placeName(to)}`;
   $("sendBody").innerHTML = `<p class="when">${days(each)} each way<br>Arrive day ${arrive}, home day ${home}</p>`
     + (warn ? `<p class="warn">${warn}</p>` : "")
     + card("troops", "", UNITS.map(row).join("")
       + table([], [["Attack strength", strength], ["Can carry", carry], ["Left at home", `${count(+staying[0], "soldier")}, ${count(+staying[1], "scout")}`]]))
     + `<div class="actRow choice">${Object.entries(INTENTS).map(([id, [name]]) =>
-      `<button type="button" data-intent="${id}" class="${id === intent ? "on" : ""}" aria-pressed="${id === intent}">${name}</button>`).join("")}</div>
-    <p>${INTENTS[intent][1]}</p>`
+      `<button type="button" data-intent="${id}" class="${id === intent ? "on" : ""}" aria-pressed="${id === intent}">${name}</button>`).join("")}</div>`
+    + (loot.fine || "")
+    + `<p>${INTENTS[intent][1]}</p>`
     + (hint(to, draft, intent) ? `<p>${hint(to, draft, intent)}</p>` : "")
+    + scoutNote(to, draft.scouts)
     + `<div class="intel"><p>${seen || "You know nothing about this place yet."}</p>${seen ? `<button type="button" data-intel>Details</button>` : ""}</div>`;
   $("sendGo").disabled = late || (!total && !existing);
   $("sendGo").textContent = !total && existing ? "Cancel this march" : total ? `Send ${units(draft)}` : "Choose how many";
@@ -99,14 +133,16 @@ $("sendGo").addEventListener("click", () => {
 $("sendClose").addEventListener("click", () => $("sendBox").close());
 
 // ---------- Cards for the plan, the reports and the barracks ----------
-// An army ordered or just sent. `cancel` adds the button that takes the order back.
-export function marchCard(a, cancel) {
+// An army ordered today, with the button that takes the order back. With `edit`, tapping the card
+// opens the send panel.
+export function marchCard(a, edit) {
   const name = placeName(a.to);
   const when = a.arrive ? a : trip(state, a.to);
-  return card("troops", `<i class=i-${a.soldiers ? "soldier" : "scout"}></i>${cancel ? "March" : "Marched"} to ${name}`,
+  const { data, link } = edit ? editable(`data-edit="march" data-to="${a.to}"`) : { data: "", link: "" };
+  return card("troops", `<i class=i-${a.soldiers ? "soldier" : "scout"}></i>March to ${name}`,
     table([], [...UNITS.filter(k => a[k]).map(k => [NAMES[k], a[k]]), ["Orders", INTENTS[a.intent][0]],
-      ["Arrive", `Day ${when.arrive}`], ["Home again", `Day ${when.home}`]]),
-    cancel ? `<button type="button" data-unsend="${a.to}" aria-label="Cancel the march to ${name}">✕</button>` : "");
+      ["Arrive", `Day ${when.arrive}`], ["Home again", `Day ${when.home}`]]) + link,
+    `<button type="button" data-unsend="${a.to}" aria-label="Cancel the march to ${name}">✕</button>`, data);
 }
 
 export function homeCard(a, coming) {
@@ -136,7 +172,9 @@ function why(battle, me, others) {
   if (!E) return "There was nobody to fight.";
   const odds = split ? `Your strength was ${S}. The others divided theirs among their enemies, and ${E} of it hit you.`
     : `Your strength was ${S}, theirs ${E}.`;
-  if (me.role === "loot") return `${odds} A looting army pulls back instead of fighting to the end: at those odds it loses ${share}%.`;
+  const wiped = battle.sides.some(s => s.seat === null && headcount(s) === headcount(s.lost));
+  if (me.role === "loot") return `${odds} A looting army pulls back instead of fighting to the end: at those odds it loses ${share ? `${share}%` : "nobody"}.${wiped
+    ? ` The guards were outnumbered so badly that none survived.` : ""}`;
   if (me.role === "defend" && !conquest) return `${odds} Against raiders a defender loses half as many as a looter would: here ${share}%.`;
   const reason = me.role === "defend" ? "They came to conquer, a fight to the last." : "A conquest is a fight to the last.";
   if (headcount(me) > headcount(me.lost))
@@ -176,11 +214,10 @@ export function battleCard(battle, sent) {
   else {
     const took = haul(me);
     // Why an artifact that was there to be seen stayed behind.
-    const beaten = battle.sides.filter(s => s.role === "defend").every(s => headcount(s) === headcount(s.lost));
     const behind = !battle.left || !survivors.soldiers ? ""
-      : me.role === "loot" ? "A looting army leaves artifacts behind. "
-      : !beaten ? "The artifact stays while any defender remains. "
-      : `Too few survived to carry ${me.artifacts ? "more artifacts" : "the artifact"}: each needs ${CARRIERS} soldiers. `;
+      : survivors.soldiers < CARRIERS * (me.artifacts + 1)
+        ? `Too few survived to carry ${me.artifacts ? "more artifacts" : "the artifact"}: each needs ${CARRIERS} soldiers. `
+        : "You couldn't claim the artifact over the other army there. ";
     spoils = (battle.town !== null && !others.some(headcount) ? "Nobody was home to defend it. " : "")
       + (!headcount(survivors) ? `None of your ${spies ? "scouts" : "army"} survived.`
         : `${took ? `You took ${took}.` : spies ? "" : "There was nothing you could take."} ${behind}${units(survivors)} will be home on day ${me.home}.`);

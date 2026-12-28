@@ -3,9 +3,9 @@ import { CONFIG } from "./config.js";
 import { TILES, UNITS, TRAINING, upkeepOf, produced, storageCap, times, population, typeOf, isFeat, unit, unitCost, queued, totalCost, checkUpgrade, checkTrain, away, available, resolveTown, artifactsOwned } from "./rules.js";
 import { incoming } from "./match.js";
 import { $, RESOURCES, ART, match, state, orders, reports, tut } from "./shared.js";
-import { card, cells, table, resourceName, count } from "./cards.js";
+import { card, cells, table, resourceName, count, editable } from "./cards.js";
 import { scoutCard } from "./intel.js";
-import { marchCard, homeCard, incomingCard, awayCard, battleCard, unsend } from "./march.js";
+import { marchCard, homeCard, incomingCard, awayCard, battleCard, unsend, openSend } from "./march.js";
 import { openMap } from "./globe.js";
 import { render, place } from "./town.js";
 
@@ -30,11 +30,13 @@ function featHtml() {
     const want = CONFIG.featArtifacts[i];
     return `<p><strong>Stage ${i + 1}</strong> ${i < built ? "✅ Built" : i < target ? "<i class=i-hammer></i> Planned" : ""}<br>${costText(cost)}${want ? `, and <i class=i-artifact></i> ${count(want, "artifact")} at home` : ""}${need > 1 ? `. Needs storage level ${need}` : ""}</p>`;
   }).join("")
-    + `<p><i class=i-artifact></i> <strong>Artifacts at home: ${state.artifacts}.</strong> They lie on empty sites behind guards. Send a scout to find one, then a conquering army to take it. They aren't used up.</p>`;
+    + `<p><i class=i-artifact></i> <strong>Artifacts at home: ${state.artifacts}.</strong> They lie on empty sites, usually behind many guards. ${CONFIG.scouting.artifacts} scouts can find one, then a conquering army takes it. They aren't used up.</p>`;
 }
 
 // ---------- Cards and tables, shared by the plan, reports and panels ----------
 const costTable = (title, cost) => table([title, "Amount"], Object.entries(cost).map(([r, n]) => [resourceName(r), n]));
+// What has been paid is shown taken away.
+const spentTable = cost => table(["Resources spent", "Amount"], Object.entries(cost).map(([r, n]) => [resourceName(r), n ? `−${n}` : n]));
 const lookOf = t => t.makes ? "field" : "build";
 
 function changeTable(t, from, to) {
@@ -53,27 +55,29 @@ function changeTable(t, from, to) {
 function upgradeCard(id, from, to, cancel) {
   const t = typeOf(id);
   return card(lookOf(t), `<img class="thumb" src="${ART[isFeat(t) ? "feat" + to : t.type]}" alt="">${t.name}: ${unit(t)} ${from} → ${to}`,
-    changeTable(t, from, to) + costTable("Resources spent", totalCost(t, from, to)),
+    changeTable(t, from, to) + spentTable(totalCost(t, from, to)),
     cancel ? `<button type="button" data-cancel="${id}" aria-label="Cancel ${t.name} ${unit(t)} ${to}">✕</button>` : "");
 }
 
 // One card per kind of unit that something happened to.
 const UNIT_NAMES = { soldiers: "Soldiers", scouts: "Scouts" };
-function armyCard(army, kind, cancel) {
+function armyCard(army, kind, planning) {
   const a = army[kind], name = kind.slice(0, -1);
   const fell = a.fell + a.fellAway, moved = a.sent || a.back;
   if (!a.trained && !a.deserted && !fell && !moved) return "";
   const { upkeep } = CONFIG.units[kind];
   const before = a.before + a.awayBefore, after = a.after + a.away;
   const out = a.awayBefore || a.away;
+  // In the plan, a card with training on it leads to the barracks.
+  const { data, link } = planning && a.trained && !tut ? editable(`data-edit="train" data-kind="${kind}"`) : { data: "", link: "" };
   return card("troops", `<i class=i-${name}></i>${UNIT_NAMES[kind]}: ${before} → ${after}`,
     table(["Changes", "Before", "After"], [["At home", a.before, a.after], ...(out ? [["Away", a.awayBefore, a.away]] : []),
       ["Grain they eat a day", before * upkeep, after * upkeep]])
-    + (a.trained ? costTable("Resources spent", a.cost) : "")
+    + (a.trained ? spentTable(a.cost) : "")
     + (a.trained && fell ? `<p>${a.trained} trained.</p>` : "")
     + (fell ? `<p class="warn">${fell} fell in battle.</p>` : "")
-    + (a.deserted ? `<p class="warn">${a.deserted} left: not enough grain</p>` : ""),
-    cancel && a.trained ? `<button type="button" data-train="-1" data-unit="${kind}" aria-label="Cancel 1 ${name}">✕</button>` : "");
+    + (a.deserted ? `<p class="warn">${a.deserted} left: not enough grain</p>` : "") + link,
+    planning && a.trained ? `<button type="button" data-train="-1" data-unit="${kind}" aria-label="Cancel 1 ${name}">✕</button>` : "", data);
 }
 
 // Shut until tapped. Its heading still says how the amount changed, and flags any loss.
@@ -126,7 +130,8 @@ const dayCards = (report, planning) =>
   (battleCards(report) + scoutCards(report) + newsCard(report.news) + incomingCard(report.incoming)
     + report.finished.map(f => upgradeCard(f.id, f.from, f.level, planning)).join("")
     + UNITS.map(k => armyCard(report.army, k, planning)).join("")
-    + (report.departed || []).map(a => marchCard(a, planning)).join("")
+    // Once armies have gone, the battle and scout cards tell what they did.
+    + (planning ? (report.departed || []).map(a => marchCard(a, !tut)).join("") : "")
     + (report.returned || []).map(a => homeCard(a, planning)).join("")
     || `<p>${planning ? "Nothing planned yet. Tap a building or field to upgrade it, the barracks to train soldiers or the empty plot to build the Feat." : "A quiet day: no upgrades, training or marching."}</p>`)
   // The plan leaves resources out: the cards along the bottom show them.
@@ -193,7 +198,7 @@ function unitCard(kind) {
     + table(["Army", "Now", "With plan"], [[UNIT_NAMES[kind], all, all + n], ["Grain they eat a day", all * upkeep, (all + n) * upkeep]])
     + costTable(`Each ${kind.slice(0, -1)} costs`, cost)
     + table(["Strength", ""], [["Attacking", attack], ["Defending", defense], ["Carries", carry]])
-    + (n ? costTable("Resources spent", times(cost, n)) : ""));
+    + (n ? spentTable(times(cost, n)) : ""), "", `data-card="${kind}"`);
 }
 
 function armyHtml() {
@@ -205,7 +210,7 @@ function armyHtml() {
     + orders.march.map(m => marchCard(m, true)).join("") + awayCard()
     + (tut ? "" : `<div class="actRow"><button type="button" class="act" data-open="map">Send units (map)</button></div>`)
     + `<p>Units eat grain every day, even while away. With your plan, farms make ${farms}, population eats ${people} and units eat ${eaten}.</p>`
-    + `<p>Scouts look at other places. ${CONFIG.scouting.detail} or more see a town's buildings and resources, ${CONFIG.scouting.artifacts} or more its artifacts. At home they catch scouts who don't outnumber them.</p>`
+    + `<p>Scouts look at other places. One sees who is home at a town, or the guards at a site. ${CONFIG.scouting.detail} or more also see buildings and resources, ${CONFIG.scouting.artifacts} or more artifacts. At home they catch scouts who don't outnumber them.</p>`
     + (queued(orders, "barracks") ? `<p>The cheaper price starts after the barracks upgrade finishes.</p>` : "");
 }
 
@@ -324,8 +329,20 @@ $("newer").addEventListener("click", () => showReport(shown + 1));
 $("reportClose").addEventListener("click", () => $("reportBox").close());
 $("planClose").addEventListener("click", () => $("planBox").close());
 $("planBox").addEventListener("close", () => $("planBody").querySelectorAll("details").forEach(d => d.open = false));
+// The barracks, scrolled to one kind of unit.
+function openTraining(kind) {
+  $("planBox").close();
+  select("barracks");
+  const text = $("panelText"), unitsCard = text.querySelector(`[data-card="${kind}"]`);
+  text.scrollTop += unitsCard.getBoundingClientRect().top - text.getBoundingClientRect().top - 8;
+}
+
 $("planBody").addEventListener("click", e => {
   const button = e.target.closest("button");
+  // Anywhere on an order's card, except its ✕, opens the place to change it.
+  const order = e.target.closest("[data-edit]");
+  if (order && (!button || button.classList.contains("edit")))
+    return order.dataset.edit === "march" ? openSend(+order.dataset.to, () => {}) : openTraining(order.dataset.kind);
   if (!button) return;
   const { train, unit: kind, cancel, unsend: to } = button.dataset;
   if (train) orders[TRAINING[kind]]--;

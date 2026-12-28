@@ -536,3 +536,22 @@ i.i-artifact{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
   .needs{gap:2px 5px;font-size:.7rem}
   .needs b{display:none}
 }
+
+/* an artifact that scouts have found */
+:is(#reportBox,#resBox) .card p.found{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0;padding:8px;border:3px solid #6b3fb0;border-radius:14px;background:#efe3ff;color:#3f1d73;font-family:Fredoka,system-ui,sans-serif;font-size:1.3rem;font-weight:600;text-align:center}
+p.found i.i-artifact{width:1.7rem;height:1.7rem;flex:none}
+/* warnings and what scouts will see, in the send panel */
+#sendWarn{flex:none;margin:6px 12px 0;padding:6px 10px;border:3px solid #d92c3c;border-radius:14px;background:#ffeded;color:#7b2330;font-size:.82rem;font-weight:700;line-height:1.25;text-align:center}
+#sendWarn[hidden]{display:none}
+#sendBox #sendWarn b{display:block;color:#b01f2e}
+.sees{margin-top:10px;font-weight:700}
+.sees ul{margin:4px 0 0;padding:0;list-style:none;font-size:.9rem;line-height:1.5}
+.sees li.no{color:#9a8568}
+.sees small{font-weight:800;color:#a35a12;margin-left:4px}
+/* order cards in the plan can be tapped */
+.card[data-edit]{cursor:pointer;touch-action:manipulation}
+#planBody .card button.edit{display:block;width:100%;min-height:40px;margin-top:8px;border:2px solid #d9b48a;border-radius:12px;background:#f3e2c4;color:#6b4632;font-weight:800;cursor:pointer}
+/* four buttons fit under the map */
+#mapBox nav{gap:6px}
+#mapBox nav :is(#mapScout,#mapSend){flex:1;min-width:0;padding:0 4px;font-size:.92rem;line-height:1.1}
+#mapBox nav #mapHome{min-width:0;padding:0 10px;font-size:.92rem}

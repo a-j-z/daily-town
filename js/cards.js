@@ -1,11 +1,13 @@
 // The building blocks of the panels: cards and small tables.
 import { RESOURCES } from "./shared.js";
 
-export const card = (look, title, body, button = "") =>
-  `<div class="card ${look}">${title || button ? `<div class="cardHead"><span>${title}</span>${button}</div>` : ""}${body}</div>`;
+export const card = (look, title, body, button = "", data = "") =>
+  `<div class="card ${look}" ${data}>${title || button ? `<div class="cardHead"><span>${title}</span>${button}</div>` : ""}${body}</div>`;
 export const cells = row => row.map(c => `<td>${c}</td>`).join("");
 export const table = (head, rows, total) => `<table>${head.length ? `<tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>` : ""}
   ${rows.map(r => `<tr>${cells(r)}</tr>`).join("")}${total ? `<tr class="total">${cells(total)}</tr>` : ""}</table>`;
+// A card in the plan that opens the place where its order can be changed.
+export const editable = data => ({ data, link: `<button type="button" class="edit">Change ›</button>` });
 export const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // An army or garrison in words: "8 soldiers and 2 scouts".
 export const units = group => [group.soldiers && count(group.soldiers, "soldier"), group.scouts && count(group.scouts, "scout")]
