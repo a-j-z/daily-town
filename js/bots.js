@@ -140,28 +140,24 @@ function develop({ town, incoming }, traits) {
 // Where an army of this town's is already headed or ordered.
 const headed = (town, orders) => new Set([...town.armies.filter(a => !a.loot).map(a => a.to), ...orders.march.map(m => m.to)]);
 
-// Looks for artifacts among the empty sites within `maxDays` that five scouts haven't searched. One
-// scout can count a site's guards, and a big garrison may be keeping an artifact, so those sites get
-// a party of five. `spare` is how many scouts it may use.
+// Looks for artifacts among the empty sites within `maxDays` that five scouts haven't searched, nearest
+// first. A site's guards don't hint at what it holds, so each takes a full party. `spare` is how many
+// scouts it may use.
 function explore(view, orders, maxDays, spare = Infinity) {
   const { town, seen } = view;
   const party = CONFIG.scouting.artifacts;
   let scouts = Math.min(spare, freeToSend(town, orders, null, "scouts"));
   const busy = headed(town, orders), towns = new Set(view.towns.map(t => t.site));
-  const near = SITES.map((_, site) => site)
+  SITES.map((_, site) => site)
     .filter(site => site !== town.site && !towns.has(site) && !busy.has(site) && !seen[site]?.relics)
-    .map(site => ({ site, guards: guardsSeen(seen[site])?.count, ...trip(town, site) }))
+    .map(site => ({ site, ...trip(town, site) }))
     .filter(t => t.days <= maxDays && t.home <= CONFIG.days)
-    .sort((a, b) => a.days - b.days || a.site - b.site);
-  const send = (site, n) => {
-    orders.march.push({ to: site, soldiers: 0, scouts: n, intent: "loot" });
-    scouts -= n;
-  };
-  const likely = near.filter(t => t.guards >= CONFIG.guards.lair[0]).sort((a, b) => b.guards - a.guards || a.days - b.days);
-  let waiting = 0;   // likely sites with no party to send yet
-  for (const { site } of likely) scouts >= party ? send(site, party) : waiting++;
-  // While a site waits, the rest stay home to make up the next party.
-  if (!waiting) near.filter(t => t.guards === undefined).slice(0, Math.max(0, scouts)).forEach(({ site }) => send(site, 1));
+    .sort((a, b) => a.days - b.days || a.site - b.site)
+    .forEach(({ site }) => {
+      if (scouts < party) return;
+      orders.march.push({ to: site, soldiers: 0, scouts: party, intent: "loot" });
+      scouts -= party;
+    });
 }
 
 // Sends one scout to the nearest empty site whose guards haven't been counted.
@@ -196,7 +192,7 @@ function prizes(view, orders, { maxDays, towns }) {
       const last = [scout, visit].filter(x => x && x.soldiers != null).sort((a, b) => b.day - a.day)[0];
       if (!last || town.day - last.day > 4) return [];
       defenders = last.soldiers + (town.day - last.day) * 3;
-    } else defenders = guardsBy(guardsSeen(seen[site]), town.day, true);
+    } else defenders = guardsBy(guardsSeen(seen[site]), town.day);
     // A conquest costs about 1.2 soldiers per defender; enough must be left to carry.
     const soldiers = Math.ceil(defenders * 1.5) + each * relics.artifacts + 2;
     return [{ site, days, soldiers }];
@@ -291,11 +287,11 @@ function guess(view, site) {
   const since = visit ? town.day - visit.day : null;
   const each = since != null ? Math.min(max, since * perDay) : Math.min(max, startMax / 2 + town.day * perDay);
   // Guards it hasn't counted are taken to be about average.
-  const [few, many] = CONFIG.guards.plain;
-  const usual = Math.round(few + (many - few) / (CONFIG.guards.plainRolls + 1));
+  const [few, many] = CONFIG.guards.range;
+  const usual = Math.round((few + many) / 2);
   const known = guardsSeen(seen[site]), holds = seen[site]?.relics?.artifacts;
-  // A plain site it has counted isn't assumed to have grown past the usual number.
-  const soldiers = !known ? usual : holds ? guardsBy(known, town.day, true)
+  // A site it has counted, with no artifact known, isn't assumed to have grown past the usual number.
+  const soldiers = !known ? usual : holds ? guardsBy(known, town.day)
     : Math.min(guardsBy(known, town.day), Math.max(known.count, usual));
   return { soldiers, goods: each * 3 };
 }

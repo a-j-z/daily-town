@@ -132,8 +132,8 @@ export const guardsSeen = ({ scout, visit, relics } = {}) =>
     .sort((a, b) => b.day - a.day)[0] || null;
 
 // How many that could be by a later day, when they have grown back some. `seen` is from guardsSeen.
-export const guardsBy = (seen, day, holdsArtifact) =>
-  Math.min(CONFIG.guards[holdsArtifact ? "lair" : "plain"][1], seen.count + (day - seen.day) * CONFIG.guards.regrow);
+export const guardsBy = (seen, day) =>
+  Math.min(CONFIG.guards.range[1], seen.count + (day - seen.day) * CONFIG.guards.regrow);
 
 // The days an army sent today would reach a site and get home again.
 export function trip(state, to) {

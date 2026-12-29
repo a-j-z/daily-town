@@ -24,10 +24,9 @@ export const CONFIG = {
   // then come buildings and resources, then artifacts. At a site: its guards, its stores, artifacts.
   scouting: { detail: 3, artifacts: 5 },
   // Every site without a town has neutral guards, who fight like soldiers and grow back after losses.
-  // A site with an artifact has a `lair` number of them. Any other has the lowest of `plainRolls`
-  // rolls between the `plain` numbers, so usually few and now and then as many as a lair. Looters wipe
-  // them out to the last only with `overrun` times their strength.
-  guards: { lair: [5, 20], plain: [1, 15], plainRolls: 3, regrow: 1, overrun: 3 },
+  // Each starts with a number in `range`, whether or not it has an artifact, so the guards give nothing
+  // away. Looters wipe them out to the last only with `overrun` times their strength.
+  guards: { range: [1, 20], regrow: 1, overrun: 3 },
   // `carry` is the room one takes up in an army's load.
   artifacts: { count: 8, carry: 100 },
   // Every site without a town gathers wood, stone and grain, and can be looted.

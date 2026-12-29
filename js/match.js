@@ -33,20 +33,18 @@ export function newMatch(seed, strategies = [null, ...CONFIG.bots]) {
   const stock = () => Math.floor(random() * (CONFIG.siteResources.startMax + 1));
   const sites = SITES.map((_, site) => towns.some(t => t.state.site === site) ? null
     : { wood: stock(), stone: stock(), grain: stock() });
-  // The guards of each: {artifacts, guards, full, plain}. `full` is what they grow back to, and `plain`
-  // what that becomes once any artifact is gone.
-  const between = ([low, high]) => low + Math.floor(random() * (high - low + 1));
+  // The guards of each: {artifacts, guards, full}. `full` is what they grow back to.
+  const [few, many] = CONFIG.guards.range;
   const guards = sites.map(site => {
     if (!site) return null;
-    const plain = Math.min(...Array.from({ length: CONFIG.guards.plainRolls }, () => between(CONFIG.guards.plain)));
-    return { artifacts: 0, guards: plain, full: plain, plain };
+    const full = few + Math.floor(random() * (many - few + 1));
+    return { artifacts: 0, guards: full, full };
   });
-  // The artifacts, each at its own empty site, with more guards.
+  // The artifacts, each at its own empty site.
   const empty = SITES.map((_, site) => site).filter(site => sites[site]);
   for (let i = 0; i < CONFIG.artifacts.count; i++) {
     const [site] = empty.splice(Math.floor(random() * empty.length), 1);
-    const full = between(CONFIG.guards.lair);
-    Object.assign(guards[site], { artifacts: 1, guards: full, full });
+    guards[site].artifacts = 1;
   }
   return { seed, day: CONFIG.start.day, over: false, towns, sites, guards };
 }
@@ -124,8 +122,6 @@ function battle(site, holder, fighting, days, sites, guards) {
     else post.artifacts -= taken;
   }
   if (post && defender) post.guards = defender.left.soldiers;
-  // With the artifact gone, only an ordinary guard comes back.
-  if (taken && post && !post.artifacts) post.full = post.plain;
 
   // Survivors carry off what they can.
   const store = home ? home.next.resources : sites[site];

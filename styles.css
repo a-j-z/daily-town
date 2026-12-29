@@ -552,6 +552,7 @@ p.found i.i-artifact{width:1.7rem;height:1.7rem;flex:none}
 .card[data-edit]{cursor:pointer;touch-action:manipulation}
 #planBody .card button.edit{display:block;width:100%;min-height:40px;margin-top:8px;border:2px solid #d9b48a;border-radius:12px;background:#f3e2c4;color:#6b4632;font-weight:800;cursor:pointer}
 /* four buttons fit under the map */
-#mapBox nav{gap:6px}
-#mapBox nav :is(#mapScout,#mapSend){flex:1;min-width:0;padding:0 4px;font-size:.92rem;line-height:1.1}
+#mapBox nav{gap:6px;flex-wrap:wrap}
+#mapBox nav :is(#mapScout,#mapScouts){flex:1 0 calc(50% - 3px);min-width:0;padding:0 4px;font-size:.92rem;line-height:1.1}
+#mapBox nav #mapSend{flex:1;min-width:0;padding:0 4px;font-size:.92rem;line-height:1.1}
 #mapBox nav #mapHome{min-width:0;padding:0 10px;font-size:.92rem}

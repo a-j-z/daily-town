@@ -9,11 +9,11 @@ import { SITES, travelDays } from "../js/map.js";
 function quiet(seed = 1) {
   const match = newMatch(seed, Array(8).fill(null));
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 100, stone: 100, grain: 200 });
-  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0, plain: 0 });
+  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0 });
   return match;
 }
 const nearSite = match => SITES.findIndex((_, s) => match.sites[s] && travelDays(match.towns[0].state.site, s) === 1);
-const lair = (guards, full = guards) => ({ artifacts: 1, guards, full, plain: 3 });
+const lair = (guards, full = guards) => ({ artifacts: 1, guards, full });
 const send = (to, soldiers, intent = "conquer", scouts = 0) => [{ upgrades: [], train: 0, march: [{ to, soldiers, scouts, intent }] }];
 // A lair one day from me, and soldiers to send there.
 function setup(guards, soldiers, stock = 0) {
@@ -24,17 +24,16 @@ function setup(guards, soldiers, stock = 0) {
   return { match, site };
 }
 
-test("every empty site has guards, and 8 of them have more and an artifact", () => {
+test("every empty site has guards, and 8 of them an artifact", () => {
   for (let seed = 1; seed <= 50; seed++) {
     const { guards, sites } = newMatch(seed);
     assert.deepEqual(guards.map(g => !g), sites.map(s => !s), "guards wherever there is no town");
     const empty = guards.filter(Boolean);
     assert.equal(empty.filter(g => g.artifacts).length, CONFIG.artifacts.count);
     for (const g of empty) {
-      const [low, high] = CONFIG.guards[g.artifacts ? "lair" : "plain"];
+      const [low, high] = CONFIG.guards.range;
       assert.equal(g.guards, g.full);
       assert.ok(g.full >= low && g.full <= high);
-      assert.ok(g.plain >= CONFIG.guards.plain[0] && g.plain <= CONFIG.guards.plain[1]);
     }
   }
 });
@@ -47,7 +46,7 @@ test("a conquering army that beats the guards takes the artifact, at the cost of
   assert.equal(mine.lost.soldiers, 7);    // 300 against 120: r = 0.4
   const load = Object.values(mine.took).reduce((a, b) => a + b, 0);
   assert.equal(load, 23 * 20 - 100);      // room for 360 after the artifact
-  assert.deepEqual(out.match.guards[site], { artifacts: 0, guards: 1, full: 3, plain: 3 }, "an ordinary guard comes back");
+  assert.deepEqual(out.match.guards[site], { artifacts: 0, guards: 1, full: 10 }, "the guards still come back");
   assert.equal(out.match.towns[0].state.artifacts, 0, "still on the way");
   const home = resolveDay(out.match, []);
   assert.equal(home.match.towns[0].state.artifacts, 1);
@@ -59,7 +58,7 @@ test("fewer than 5 survivors can't carry it, and the guards grow back 1 a day", 
   const out = resolveDay(match, send(site, 8));   // 80 against 60: 2 survive
   const mine = out.reports[0].battles[0].sides.find(s => s.seat === 0);
   assert.equal(mine.artifacts, 0);
-  assert.deepEqual(out.match.guards[site], { artifacts: 1, guards: 1, full: 5, plain: 3 });
+  assert.deepEqual(out.match.guards[site], { artifacts: 1, guards: 1, full: 5 });
   assert.deepEqual(out.match.towns[0].seen[site].relics, { day: 2, artifacts: 1, guards: 0 });
   const later = [1, 2, 3, 4, 5].reduce(m => resolveDay(m, []).match, out.match);
   assert.equal(later.guards[site].guards, 5);

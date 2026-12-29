@@ -33,7 +33,7 @@ function lootNote(to, group, intent) {
   const caution = text => ({ warning: `<b>⚠️ You likely won't get the artifact.</b> ${text}` });
   if (isTown(to)) return caution("Looters only get a town's artifact if nobody is left to defend it. Choose Conquer.");
   // As many as could be there on arrival.
-  const guards = guardsBy(guardsSeen(seen), trip(state, to).arrive, true);
+  const guards = guardsBy(guardsSeen(seen), trip(state, to).arrive);
   const { soldiers, scouts } = CONFIG.units;
   const needed = Math.max(CARRIERS + 1,
     Math.ceil((CONFIG.guards.overrun * guards * soldiers.defense - group.scouts * scouts.attack) / soldiers.attack));

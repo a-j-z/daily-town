@@ -213,7 +213,7 @@ function choose(site) {
   chosen = site;
   $("siteInfo").innerHTML = info();
   sendButton();
-  scoutButton();
+  scoutButtons();
   document.querySelectorAll("#townList button").forEach(el => el.classList.toggle("on", +el.dataset.site === site));
   draw();
 }
@@ -250,23 +250,37 @@ function sendButton() {
   $("mapSend").textContent = chosen !== null && planned(chosen) ? "Change orders" : "Send units";
 }
 
-// One scout, sent with a single tap. A second tap takes it back.
-const loneScout = order => order?.scouts === 1 && !order.soldiers;
-function scoutButton() {
+// Scouts sent with a single tap: one to count guards, or a party big enough to find artifacts. A second
+// tap takes a lone party back.
+const PARTY = CONFIG.scouting.artifacts;
+const lone = (order, scouts) => order?.scouts === scouts && !order.soldiers;
+
+function scoutButtons() {
   const away = chosen !== null && chosen !== home().site;
   const order = away ? planned(chosen) : null;
-  const free = away ? freeToSend(state, orders, chosen, "scouts") - (order?.scouts || 0) : 0;
-  const undo = loneScout(order);
-  $("mapScout").disabled = match.over || !away || trip(state, chosen).arrive > CONFIG.days + 1 || (!undo && free < 1);
-  $("mapScout").textContent = undo ? "Unsend scout" : order?.scouts ? "Add a scout"
+  const ordered = order?.scouts || 0;
+  const free = away ? freeToSend(state, orders, chosen, "scouts") - ordered : 0;
+  const shut = match.over || !away || trip(state, chosen).arrive > CONFIG.days + 1;
+
+  $("mapScout").disabled = shut || (!lone(order, 1) && free < 1);
+  $("mapScout").textContent = lone(order, 1) ? "Unsend scout" : ordered ? "Add a scout"
     : away && free < 1 ? "No scouts free" : "Send 1 scout";
+
+  const more = PARTY - ordered;   // still needed for a party
+  $("mapScouts").disabled = shut || (!lone(order, PARTY) && (more <= 0 || free < more));
+  $("mapScouts").textContent = lone(order, PARTY) ? `Unsend ${PARTY} scouts`
+    : away && more <= 0 ? `${ordered} scouts ordered`
+    : ordered ? `Make it ${PARTY} scouts`
+    : away && free < more ? `Under ${PARTY} scouts free`
+    : order ? `Add ${PARTY} scouts` : `Send ${PARTY} scouts`;
 }
 
-function sendScout() {
+// Brings the order to the chosen place up to `scouts`, or takes back a lone party of that many.
+function sendScouts(scouts) {
   const order = planned(chosen);
-  if (loneScout(order)) unsend(chosen);
-  else if (order) order.scouts++;
-  else orders.march.push({ to: chosen, soldiers: 0, scouts: 1, intent: "loot" });
+  if (lone(order, scouts)) unsend(chosen);
+  else if (order) order.scouts = Math.max(scouts, order.scouts + (scouts === 1 ? 1 : 0));
+  else orders.march.push({ to: chosen, soldiers: 0, scouts, intent: "loot" });
   render();
   refresh();
 }
@@ -322,7 +336,8 @@ canvas.addEventListener("pointercancel", () => start = null);
 
 $("mapButton").addEventListener("click", () => openMap());
 $("mapSend").addEventListener("click", () => openSend(chosen, refresh));
-$("mapScout").addEventListener("click", sendScout);
+$("mapScout").addEventListener("click", () => sendScouts(1));
+$("mapScouts").addEventListener("click", () => sendScouts(PARTY));
 $("mapClose").addEventListener("click", () => box.close());
 $("mapHome").addEventListener("click", () => { choose(null); turnTo(home().site); });
 $("townList").addEventListener("click", e => {

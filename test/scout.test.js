@@ -10,7 +10,7 @@ import { SITES, travelDays } from "../js/map.js";
 function quiet(seed) {
   const match = newMatch(seed, Array(8).fill(null));
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 100, stone: 100, grain: 200 });
-  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0, plain: 0 });
+  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0 });
   return match;
 }
 // Me and a town a given number of days away.

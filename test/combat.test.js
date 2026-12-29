@@ -58,7 +58,7 @@ test("loot is split evenly between resources and shared by carry", () => {
 function quiet(seed = 1) {
   const match = newMatch(seed, Array(8).fill(null));
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 100, stone: 100, grain: 200 });
-  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0, plain: 0 });
+  match.guards = match.sites.map(s => s && { artifacts: 0, guards: 0, full: 0 });
   return match;
 }
 const run = (match, ...days) => days.reduce((m, orders) => resolveDay(m, orders).match, match);
