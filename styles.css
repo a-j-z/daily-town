@@ -17,7 +17,7 @@ h1{font-size:1.25rem}
 .feat button{min-height:48px;padding:0 20px;border:0;border-radius:10px;background:var(--feat-ink);color:#fff;font:700 1rem system-ui,sans-serif;cursor:pointer}
 .feat{display:flex;align-items:center;gap:12px;background:var(--feat);color:var(--feat-ink);border:2px solid var(--feat-line);border-radius:12px;padding:8px 12px}
 .feat h2{display:flex;justify-content:space-between;font-size:1.05rem}
-.stages{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0 4px}
+.stages{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;margin:6px 0 4px}
 .stages span{height:9px;border:1.5px solid var(--feat-line);border-radius:3px}
 .stages span.done{background:var(--feat-line)}
 main{flex:1;min-height:0;position:relative;overflow:hidden}
@@ -530,6 +530,7 @@ footer .people.many em{position:absolute;width:1px;height:1px;overflow:hidden;cl
 i.i-artifact{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1.5' y='1.5' width='29' height='29' rx='7' fill='%23f7e3c3' stroke='%239a6744' stroke-width='2'/%3E%3Cg stroke='%234b2a7a' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M16 5l9 9-9 13-9-13z' fill='%23b98cf0'/%3E%3Cpath d='M7 14h18M16 5l-4 9 4 13 4-13z' fill='%23d9bbff'/%3E%3C/g%3E%3C/svg%3E")}
 .needs{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;margin:5px 0 0;font-size:.76rem;font-weight:800;color:#a35a12}
 .needs b{color:#4a2f27}
+.points,.standings small{white-space:nowrap}
 .needs span{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}
 .needs span.met{color:#2c7a35}
 @media (max-width:360px){
@@ -553,6 +554,15 @@ p.found i.i-artifact{width:1.7rem;height:1.7rem;flex:none}
 #planBody .card button.edit{display:block;width:100%;min-height:40px;margin-top:8px;border:2px solid #d9b48a;border-radius:12px;background:#f3e2c4;color:#6b4632;font-weight:800;cursor:pointer}
 /* four buttons fit under the map */
 #mapBox nav{gap:6px;flex-wrap:wrap}
-#mapBox nav :is(#mapScout,#mapScouts){flex:1 0 calc(50% - 3px);min-width:0;padding:0 4px;font-size:.92rem;line-height:1.1}
+#mapBox nav :is(#mapScout1,#mapScout3,#mapScout5){display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px;flex:1 0 calc(33.333% - 4px);min-width:0;min-height:56px;padding:3px 2px;font-size:.86rem;line-height:1.05}
+#mapBox nav small{font:700 .66rem/1.05 Nunito,system-ui,sans-serif;font-weight:500;opacity:.85}
 #mapBox nav #mapSend{flex:1;min-width:0;padding:0 4px;font-size:.92rem;line-height:1.1}
 #mapBox nav #mapHome{min-width:0;padding:0 10px;font-size:.92rem}
+
+/* Several marches, returns or scout reports on one card */
+#reportBody .card td small.fell{color:#c92f3c;font-size:.82rem;font-weight:900}
+.card table.group tr[data-edit]{cursor:pointer;touch-action:manipulation}
+.card table.group td{vertical-align:middle;border-bottom:1px solid #eedfc2;padding-top:6px;padding-bottom:6px}
+#planBody .card table.group button.edit,#panelText .card table.group button.edit{display:inline-block;width:auto;min-height:40px;margin:0;padding:0 8px;border:2px solid #d9b48a;border-radius:12px;background:#f3e2c4;color:#6b4632;font:800 .85rem Nunito,system-ui,sans-serif;white-space:nowrap}
+.card table.group button.drop{width:36px;height:36px;border:2.5px solid #c92f3c;border-radius:50%;background:#ffe4e4;color:#c92f3c;font-weight:700}
+.card b.yes{color:#6b3fb0;font-size:1.1rem}

@@ -1,11 +1,11 @@
 // Building panels, the plan and the daily reports.
 import { CONFIG } from "./config.js";
-import { TILES, UNITS, TRAINING, upkeepOf, produced, storageCap, times, population, typeOf, isFeat, unit, unitCost, queued, totalCost, checkUpgrade, checkTrain, away, available, resolveTown, artifactsOwned } from "./rules.js";
+import { TILES, UNITS, TRAINING, upkeepOf, produced, storageCap, times, population, typeOf, isFeat, unit, unitCost, queued, totalCost, checkUpgrade, checkTrain, away, available, resolveTown, featCost, featLimit } from "./rules.js";
 import { incoming } from "./match.js";
-import { $, RESOURCES, ART, match, state, orders, reports, tut } from "./shared.js";
+import { $, RESOURCES, ART, featArt, match, state, orders, reports, tut } from "./shared.js";
 import { card, cells, table, resourceName, count, editable } from "./cards.js";
-import { scoutCard } from "./intel.js";
-import { marchCard, homeCard, incomingCard, awayCard, battleCard, unsend, openSend } from "./march.js";
+import { scoutCards } from "./intel.js";
+import { marchCards, homeCards, incomingCard, awayCard, battleCard, unsend, openSend } from "./march.js";
 import { openMap } from "./globe.js";
 import { render, place } from "./town.js";
 
@@ -24,13 +24,14 @@ function detail(t) {
 
 function featHtml() {
   const built = state.levels.featSite, target = built + queued(orders, "featSite");
-  return `<p class="step">Finish all ${CONFIG.featStages.length} stages by the end of day ${CONFIG.days}.</p>` + CONFIG.featStages.map((cost, i) => {
-    let need = 1;
-    while (storageCap(need) < Math.max(...Object.values(cost))) need++;
-    const want = CONFIG.featArtifacts[i];
-    return `<p><strong>Stage ${i + 1}</strong> ${i < built ? "✅ Built" : i < target ? "<i class=i-hammer></i> Planned" : ""}<br>${costText(cost)}${want ? `, and <i class=i-artifact></i> ${count(want, "artifact")} at home` : ""}${need > 1 ? `. Needs storage level ${need}` : ""}</p>`;
-  }).join("")
-    + `<p><i class=i-artifact></i> <strong>Artifacts at home: ${state.artifacts}.</strong> They lie on empty sites, usually behind many guards. ${CONFIG.scouting.artifacts} scouts can find one, then a conquering army takes it. They aren't used up.</p>`;
+  return `<p class="step">Each stage is 1 point, and so is each artifact you hold. The most points at the end of day ${CONFIG.days} wins. Everyone sees your points, but not what they are made of.</p>`
+    + Array.from({ length: featLimit() }, (_, i) => {
+      const cost = featCost(i + 1);
+      let need = 1;
+      while (storageCap(need) < Math.max(...Object.values(cost))) need++;
+      return `<p><strong>Stage ${i + 1}</strong> ${i < built ? "✅ Built" : i < target ? "<i class=i-hammer></i> Planned" : ""}<br>${costText(cost)}${need > 1 ? `. Needs storage level ${need}` : ""}</p>`;
+    }).join("")
+    + `<p><i class=i-artifact></i> <strong>Artifacts at home: ${state.artifacts}.</strong> They lie on empty sites behind guards. ${CONFIG.scouting.artifacts} scouts can find one, then a conquering army takes it. Rivals can take yours the same way.</p>`;
 }
 
 // ---------- Cards and tables, shared by the plan, reports and panels ----------
@@ -54,7 +55,7 @@ function changeTable(t, from, to) {
 
 function upgradeCard(id, from, to, cancel) {
   const t = typeOf(id);
-  return card(lookOf(t), `<img class="thumb" src="${ART[isFeat(t) ? "feat" + to : t.type]}" alt="">${t.name}: ${unit(t)} ${from} → ${to}`,
+  return card(lookOf(t), `<img class="thumb" src="${isFeat(t) ? featArt(to) : ART[t.type]}" alt="">${t.name}: ${unit(t)} ${from} → ${to}`,
     changeTable(t, from, to) + spentTable(totalCost(t, from, to)),
     cancel ? `<button type="button" data-cancel="${id}" aria-label="Cancel ${t.name} ${unit(t)} ${to}">✕</button>` : "");
 }
@@ -114,25 +115,24 @@ function resourceCard(r, army) {
 // Things that happened in the world that every town hears of.
 function newsCard(news) {
   if (!news?.length) return "";
-  return card("news", "📣 World news", news.map(({ stage, seats }) => {
+  return card("news", "📣 World news", news.map(({ score, seats }) => {
     const names = [...seats].sort((a, b) => a - b).map(s => s === 0 ? "You" : match.towns[s].alias);
     const who = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
     const are = names.length > 1 || seats[0] === 0 ? "are" : "is";
-    return `<p><strong>${who}</strong> ${are} the first to reach Feat stage ${stage}.</p>`;
+    return `<p><strong>${who}</strong> ${are} the first to reach ${count(score, "point")}.</p>`;
   }).join(""));
 }
 const sentBy = army => army.soldiers.sent || army.scouts.sent ? { soldiers: army.soldiers.sent, scouts: army.scouts.sent } : null;
 const battleCards = report => (report.battles || []).map(b => battleCard(b, sentBy(report.army))).join("");
-const scoutCards = report => (report.scouted || []).map(scoutCard).join("");
 
 // Battles come first in a report, then the news.
 const dayCards = (report, planning) =>
-  (battleCards(report) + scoutCards(report) + newsCard(report.news) + incomingCard(report.incoming)
+  (battleCards(report) + scoutCards(report.scouted || []) + newsCard(report.news) + incomingCard(report.incoming)
     + report.finished.map(f => upgradeCard(f.id, f.from, f.level, planning)).join("")
     + UNITS.map(k => armyCard(report.army, k, planning)).join("")
     // Once armies have gone, the battle and scout cards tell what they did.
-    + (planning ? (report.departed || []).map(a => marchCard(a, !tut)).join("") : "")
-    + (report.returned || []).map(a => homeCard(a, planning)).join("")
+    + (planning ? marchCards(report.departed || [], !tut) : "")
+    + homeCards(report.returned || [], planning)
     || `<p>${planning ? "Nothing planned yet. Tap a building or field to upgrade it, the barracks to train soldiers or the empty plot to build the Feat." : "A quiet day: no upgrades, training or marching."}</p>`)
   // The plan leaves resources out: the cards along the bottom show them.
   + (planning ? "" : "<hr>" + report.resources.map(r => resourceCard(r, report.army)).join(""));
@@ -143,18 +143,18 @@ function standingsHtml(rows) {
   const { place } = rows.find(r => r.seat === 0);
   const shared = rows.filter(r => r.place === place).length > 1;
   return `<div class="rank place${Math.min(place, 4)}"><small>${shared ? "Tied for" : "You placed"}</small><b>${ordinal(place)}</b></div>
-    <table class="standings"><tr><th>#</th><th>Town</th><th>Feat</th><th>Army</th><th aria-label="Artifacts"><i class=i-artifact></i></th><th>Pop.</th><th>Resources</th></tr>${rows.map(r =>
+    <table class="standings"><tr><th>#</th><th>Town</th><th>Points</th><th>Defense</th><th>Pop.</th><th>Resources</th></tr>${rows.map(r =>
       `<tr class="${r.seat === 0 ? "you" : ""}">${cells([r.place, r.seat === 0 ? `${r.alias}<small>You</small>` : r.alias,
-        r.feat, r.army, r.artifacts, r.population, r.resources])}</tr>`).join("")}</table>
-    <p class="ties">Ranked by each column from left to right.</p>`;
+        `${r.score}<small>${r.feat} Feat + ${r.artifacts} <i class=i-artifact></i></small>`, r.defense, r.population, r.resources])}</tr>`).join("")}</table>
+    <p class="ties">Most points wins. Ties go to defense, then population, then resources.</p>`;
 }
 
 function summaryHtml(report) {
-  const built = state.levels.featSite, all = CONFIG.featStages.length;
-  return `<div class="summary"><img class="trophy" src="${ART["feat" + built]}" alt=""><h3>${built === all ? "You built the Feat!" : "The Feat is unfinished"}</h3>
+  const mine = report.standings.find(r => r.seat === 0);
+  return `<div class="summary"><img class="trophy" src="${featArt(mine.feat)}" alt=""><h3>You scored ${count(mine.score, "point")}</h3>
     ${standingsHtml(report.standings)}
     <button type="button" class="act" id="again">Play again</button></div>`
-    + newsCard(report.news) + battleCards(report) + scoutCards(report);
+    + newsCard(report.news) + battleCards(report) + scoutCards(report.scouted || []);
 }
 
 // ---------- Building and field panel ----------
@@ -207,7 +207,7 @@ function armyHtml() {
   const people = (population(state.levels) + orders.upgrades.length) * CONFIG.populationUpkeep;
   const eaten = upkeepOf(state) + UNITS.reduce((sum, k) => sum + orders[TRAINING[k]] * CONFIG.units[k].upkeep, 0);
   return UNITS.map(unitCard).join("")
-    + orders.march.map(m => marchCard(m, true)).join("") + awayCard()
+    + marchCards(orders.march, true) + awayCard()
     + (tut ? "" : `<div class="actRow"><button type="button" class="act" data-open="map">Send units (map)</button></div>`)
     + `<p>Units eat grain every day, even while away. With your plan, farms make ${farms}, population eats ${people} and units eat ${eaten}.</p>`
     + `<p>Scouts look at other places. One sees who is home at a town, or the guards at a site. ${CONFIG.scouting.detail} or more also see buildings and resources, ${CONFIG.scouting.artifacts} or more artifacts. At home they catch scouts who don't outnumber them.</p>`
@@ -267,8 +267,8 @@ export function select(id) {
   document.querySelectorAll(".tile").forEach(el => el.classList.toggle("selected", el.dataset.id === id));
   if (!t) { behind(false); if ($("panel").open) $("panel").close(); return; }
   const level = state.levels[t.id];
-  $("panelTitle").textContent = isFeat(t) ? `The Feat: ${level} of ${CONFIG.featStages.length} stages` : `${t.name}, level ${level}`;
-  $("panelText").innerHTML = `<div class="hero"><img src="${ART[isFeat(t) ? "feat" + level : t.type]}" alt=""></div>`
+  $("panelTitle").textContent = isFeat(t) ? `The Feat: ${level} of ${featLimit()} stages` : `${t.name}, level ${level}`;
+  $("panelText").innerHTML = `<div class="hero"><img src="${isFeat(t) ? featArt(level) : ART[t.type]}" alt=""></div>`
     + (isFeat(t) ? panelCards(t) + detail(t) : detail(t) + panelCards(t));
   $("panelActions").innerHTML = panelButtons(t);
   behind(true);
@@ -305,6 +305,8 @@ export function showReport(index) {
 
 const panelTap = e => {
   const button = e.target.closest("button");
+  const order = e.target.closest("[data-edit]");
+  if (order && (!button || button.classList.contains("edit"))) return openSend(+order.dataset.to, () => select(selected));
   if (!button) return;
   const { upgrade, cancel, train, unit: kind, unsend: to, open } = button.dataset;
   if (open === "map") { select(); return openMap(); }

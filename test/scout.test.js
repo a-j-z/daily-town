@@ -51,6 +51,7 @@ test("scouts that outnumber the town's go unnoticed and report back", () => {
   assert.equal(found.soldiers, 7);
   assert.equal(found.scouts, 2);
   assert.ok(found.levels && found.resources, "3 scouts see buildings and resources");
+  assert.equal(found.levels.featSite, undefined, "Feat stages would give away how many artifacts they hold");
   assert.equal(out.match.towns[0].seen[site].scout.day, 2);
   const home = resolveDay(out.match, []);
   assert.equal(home.match.towns[0].state.scouts, 3);

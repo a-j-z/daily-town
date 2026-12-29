@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CONFIG } from "../js/config.js";
-import { newState, resolveTown, checkUpgrade } from "../js/rules.js";
-import { newMatch, resolveDay, standings } from "../js/match.js";
+import { newState, resolveTown, checkUpgrade, featCost, featLimit } from "../js/rules.js";
+import { newMatch, resolveDay, standings, mapView } from "../js/match.js";
 import { SITES, travelDays } from "../js/map.js";
 
 // A match of people with nothing lying about, so each test places what it needs.
@@ -162,28 +162,30 @@ test("a town's artifacts take 5 surviving scouts to see", () => {
   assert.equal(resolveDay(match, send(site, 0, "loot", 5)).reports[0].scouted[0].artifacts, 2);
 });
 
-test("stages 2 and 3 can only be ordered with artifacts at home, which aren't used up", () => {
+test("Feat stages need no artifacts, double in price and go past 3", () => {
+  assert.deepEqual(featCost(3), { wood: 1200, stone: 1200, grain: 600 });
+  assert.equal(featLimit(), 5, "stage 6 costs more than the biggest storage holds");
   const state = newState();
-  Object.assign(state.levels, { featSite: 1, storage: 4, townCenter: 3 });
-  state.resources = { wood: 900, stone: 900, grain: 900 };
-  const order = { upgrades: ["featSite"], train: 0 };
-  assert.match(checkUpgrade(state, { upgrades: [], train: 0 }, "featSite").reason, /1 more artifact/);
-  assert.equal(resolveTown(state, order).state.levels.featSite, 1);
-  state.artifacts = 1;
-  const built = resolveTown(state, order).state;
-  assert.equal(built.levels.featSite, 2);
-  assert.equal(built.artifacts, 1);
+  Object.assign(state.levels, { featSite: 3, storage: 7, townCenter: 5 });
+  state.resources = { wood: 2400, stone: 2400, grain: 1200 };
+  const built = resolveTown(state, { upgrades: ["featSite"], train: 0 }).state;
+  assert.equal(built.levels.featSite, 4);
+  built.levels.featSite = 5;
+  assert.equal(checkUpgrade(built, { upgrades: [], train: 0 }, "featSite").maxed, true);
 });
 
-test("artifacts rank after Feat stages and army, counting those on the way home", () => {
+test("points are Feat stages plus artifacts, and ties go to defensive strength", () => {
   const match = quiet();
-  match.towns[1].state.soldiers = 500;
+  match.towns[1].state.levels.featSite = 2;
   match.towns[2].state.artifacts = 1;
-  match.towns[3].state.armies.push({ to: 0, soldiers: 5, scouts: 0, intent: "conquer", sent: 1, arrive: 2, home: 3, loot: {}, artifacts: 2 });
-  assert.deepEqual(standings(match).slice(0, 3).map(r => r.seat), [1, 3, 2]);
-  match.towns[1].state.soldiers = 0;
-  match.towns[2].state.soldiers = 5;   // level with seat 3's army, so artifacts decide
-  assert.deepEqual(standings(match).slice(0, 2).map(r => r.seat), [3, 2]);
+  match.towns[2].state.soldiers = 500;
+  match.towns[3].state.armies.push({ to: 0, soldiers: 5, scouts: 0, intent: "conquer", sent: 1, arrive: 2, home: 3, loot: {}, artifacts: 3 });
+  assert.deepEqual(standings(match).slice(0, 3).map(r => [r.seat, r.score]), [[3, 3], [1, 2], [2, 1]]);
+  assert.equal(mapView(match)[3].score, 3, "everyone sees the points, artifacts on the way home included");
+  match.towns[4].state.artifacts = 1;
+  match.towns[4].state.scouts = 1;
+  match.towns[5].state.artifacts = 1;
+  assert.deepEqual(standings(match).slice(2, 5).map(r => r.seat), [2, 4, 5]);
 });
 
 // Two armies arriving at a lair together.

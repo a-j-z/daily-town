@@ -1,7 +1,7 @@
 // What I know about other places: scout reports, visits, and how old each is.
 import { CONFIG } from "./config.js";
 import { TILES, typeOf, isFeat } from "./rules.js";
-import { $, match, state, placeName } from "./shared.js";
+import { $, match, state, placeName, RESOURCES } from "./shared.js";
 import { card, table, cells, resourceName, count, units, relics } from "./cards.js";
 
 export const known = site => match.towns[0].seen[site];
@@ -42,7 +42,8 @@ function sighting(site) {
 // Buildings in as few rows as will hold them.
 function buildingRows(levels) {
   const by = type => TILES.filter(t => t.type === type).map(t => levels[t.id]).join(" and ");
-  return ["townCenter", "storage", "barracks", "woodcutter", "quarry", "farm", "featSite"].map(type => {
+  return ["townCenter", "storage", "barracks", "woodcutter", "quarry", "farm", "featSite"]
+    .filter(type => TILES.some(t => t.type === type && levels[t.id] !== undefined)).map(type => {
     const t = typeOf(TILES.find(x => x.type === type).id);
     return [isFeat(t) ? "Feat stages" : t.makes ? `${t.name.split(" ")[1].replace(/^./, c => c.toUpperCase())}s`.replace(/ys$/, "ies") : t.name, by(type)];
   });
@@ -59,7 +60,7 @@ function found(scout, town) {
     : `<p>No artifact ${town ? "held here" : "here"}.</p>`;
   const more = [
     !(town ? scout.levels : scout.resources) && `${detail} surviving scouts also see ${town ? "buildings and resources" : "stored resources"}.`,
-    scout.artifacts === undefined && `${artifacts} surviving scouts also see artifacts.`
+    scout.artifacts === undefined && `${artifacts} surviving scouts also see ${town ? "Feat stages and artifacts" : "artifacts"}.`
   ].filter(Boolean);
   return relic
     + table([], town ? [["Soldiers at home", scout.soldiers], ["Scouts at home", scout.scouts]] : [["Guards", scout.guards]])
@@ -70,8 +71,38 @@ function found(scout, town) {
 }
 
 // In the daily report: what my scouts just saw.
-export const scoutCard = scout => card("troops", `<i class=i-scout></i>Scouts reached ${placeName(scout.site)}`,
+const scoutCard = scout => card("troops", `<i class=i-scout></i>Scouts reached ${placeName(scout.site)}`,
   found(scout, scout.town !== null));
+
+// What scouts saw at several sites, a row each. Towns have too much to tell, so each keeps a card.
+function siteCard(list) {
+  const stores = list.some(s => s.resources), looked = list.some(s => s.artifacts !== undefined);
+  const res = Object.keys(list.find(s => s.resources)?.resources || {});
+  const head = ["Site", "Guards", ...(stores ? res.map(r => `<span role="img" aria-label="${r}">${RESOURCES[r][0]}</span>`) : []),
+    ...(looked ? [`<i class=i-artifact role="img" aria-label="Artifacts"></i>`] : [])];
+  const rows = list.map(s => [placeName(s.site), s.guards,
+    ...(stores ? res.map(r => s.resources ? s.resources[r] : "?") : []),
+    ...(looked ? [s.artifacts === undefined ? "?" : s.artifacts ? `<b class="yes">${s.artifacts}</b>` : "no"] : [])]);
+  // What was found comes first, in big letters.
+  const finds = list.filter(s => s.artifacts).map(s =>
+    `<p class="found"><i class=i-artifact></i> ${count(s.artifacts, "artifact")} at ${placeName(s.site)}!</p>`).join("");
+  const others = list.flatMap(s => s.others.map(o =>
+    `<p>At ${placeName(s.site)}: <strong>${o.seat === 0 ? "you" : match.towns[o.seat].alias}</strong> with ${units(o)}.</p>`)).join("");
+  const { detail, artifacts } = CONFIG.scouting;
+  const more = [
+    list.some(s => !s.resources) && `${detail} surviving scouts also see stored resources.`,
+    list.some(s => s.artifacts === undefined) && `${artifacts} surviving scouts also see artifacts.`
+  ].filter(Boolean);
+  return card("troops", `<i class=i-scout></i>Scouts reached ${list.length} sites`,
+    finds + table(head, rows) + (more.length ? `<p class="note">${looked || stores ? "? means not seen. " : ""}${more.join(" ")}</p>` : "") + others);
+}
+
+// Today's scout reports.
+export function scoutCards(list) {
+  const sites = list.filter(s => s.town === null);
+  if (sites.length < 2) return list.map(scoutCard).join("");
+  return siteCard(sites) + list.filter(s => s.town !== null).map(scoutCard).join("");
+}
 
 // Everything known about one place.
 function intelCards(site) {

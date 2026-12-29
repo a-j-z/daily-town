@@ -38,7 +38,7 @@ for (let seed = firstSeed; seed < firstSeed + count; seed++) {
   if (seed < firstSeed + 20) identical &&= replays(seed, played);
   const winners = rows.filter(r => r.place === 1).length;
   for (const row of rows) {
-    const t = totals[row.strategy] ||= { seats: 0, wins: 0, place: 0, feat: 0, army: 0, population: 0, loot: 0, taken: 0, lost: 0, spies: 0, artifacts: 0, two: 0, three: 0 };
+    const t = totals[row.strategy] ||= { seats: 0, wins: 0, place: 0, feat: 0, army: 0, population: 0, loot: 0, taken: 0, lost: 0, spies: 0, artifacts: 0, score: 0, defense: 0, three: 0, four: 0 };
     t.seats++;
     for (const day of played.reports) {
       const r = day[row.seat];
@@ -47,9 +47,9 @@ for (let seed = firstSeed; seed < firstSeed + count; seed++) {
       for (const res of r.resources) { t.loot += res.brought; t.taken += res.taken; }
     }
     if (row.place === 1) t.wins += 1 / winners;   // a shared win is split
-    for (const key of ["place", "feat", "artifacts", "army", "population"]) t[key] += row[key];
-    t.two += row.feat >= 2;
+    for (const key of ["place", "score", "feat", "artifacts", "defense", "army", "population"]) t[key] += row[key];
     t.three += row.feat >= 3;
+    t.four += row.feat >= 4;
   }
 }
 
@@ -61,10 +61,12 @@ console.log("\nBy strategy (averages per seat):");
 console.table(Object.fromEntries(Object.entries(totals).map(([name, t]) => [name, {
   "win %": +(100 * t.wins / t.seats).toFixed(1),
   place: +(t.place / t.seats).toFixed(2),
+  points: +(t.score / t.seats).toFixed(2),
   "Feat stages": +(t.feat / t.seats).toFixed(2),
-  "stage 2 %": Math.round(100 * t.two / t.seats),
-  "stage 3 %": Math.round(100 * t.three / t.seats),
+  "stage 3+ %": Math.round(100 * t.three / t.seats),
+  "stage 4+ %": Math.round(100 * t.four / t.seats),
   artifacts: +(t.artifacts / t.seats).toFixed(2),
+  defense: Math.round(t.defense / t.seats),
   army: Math.round(t.army / t.seats),
   population: +(t.population / t.seats).toFixed(1),
   "loot home": Math.round(t.loot / t.seats),
@@ -73,6 +75,6 @@ console.table(Object.fromEntries(Object.entries(totals).map(([name, t]) => [name
   "scout reports": +(t.spies / t.seats).toFixed(1)
 }])));
 console.log(`Standings for seed ${firstSeed}:`);
-console.table(first.map(({ place, alias, strategy, feat, army, artifacts, population, resources }) =>
-  ({ place, alias, strategy, feat, army, artifacts, population, resources })));
+console.table(first.map(({ place, alias, strategy, score, feat, artifacts, defense, population, resources }) =>
+  ({ place, alias, strategy, score, feat, artifacts, defense, population, resources })));
 if (!identical) process.exitCode = 1;

@@ -1,35 +1,32 @@
 // The town view with its top and bottom bars.
 import { CONFIG } from "./config.js";
-import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown, armySize, away, artifactsOwned } from "./rules.js";
+import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown, armySize, away, artifactsOwned, score, featCost, featLimit } from "./rules.js";
 import { incoming } from "./match.js";
-import { $, RESOURCES, ART, match, state, orders, reports, tut, save } from "./shared.js";
+import { $, RESOURCES, ART, featArt, match, state, orders, reports, tut, save } from "./shared.js";
 import { select, showReport, renderPlan, showResource } from "./panels.js";
 import { openMap } from "./globe.js";
 
 // ---------- Top bar, town and bottom bar ----------
-// What the next Feat stage that isn't ordered yet needs, and which of it is there.
+// What the next Feat stage that isn't ordered yet costs, and which of it is there.
 function needs() {
   const stage = state.levels.featSite + queued(orders, "featSite");
-  const cost = CONFIG.featStages[stage], held = state.artifacts, owned = artifactsOwned(state);
-  const item = (icon, text, met, label) => `<span class="${met ? "met" : ""}" aria-label="${label}">${icon}${text}</span>`;
-  if (!cost) return owned ? `<p class="needs">${item("<i class=i-artifact></i>", owned, true, `${owned} artifacts held`)}</p>` : "";
-  const left = available(state, orders), want = CONFIG.featArtifacts[stage] || 0;
-  return `<p class="needs"><b>Next:</b>${Object.entries(cost).map(([r, n]) =>
-    item(RESOURCES[r][0], n, left[r] >= n, `${n} ${r}`)).join("")}${want || owned
-    ? item("<i class=i-artifact></i>", want ? `${held}/${want}` : held, held >= want, `${held} of ${want} artifacts at home`) : ""}</p>`;
+  if (stage >= featLimit()) return "";
+  const left = available(state, orders);
+  return `<p class="needs"><b>Next:</b>${Object.entries(featCost(stage + 1)).map(([r, n]) =>
+    `<span class="${left[r] >= n ? "met" : ""}" aria-label="${n} ${r}">${RESOURCES[r][0]}${n}</span>`).join("")}</p>`;
 }
 
 export function render() {
-  const stages = CONFIG.featStages;
+  const built = state.levels.featSite, stages = featLimit(), held = artifactsOwned(state);
   $("day").textContent = `Day ${state.day} of ${CONFIG.days}`;
   const used = (state.day - 1) / (CONFIG.days - 1);   // green, then yellow, then red
   $("dayFill").style.cssText = `width:${state.day / CONFIG.days * 100}%;background:hsl(${120 * (1 - used)},72%,50%)`;
   $("feat").innerHTML = `<div class="featInfo">
-    <h2><span>The Feat</span><span>${state.levels.featSite} of ${stages.length}</span></h2>
-    <small>Finish by day ${CONFIG.days}, ahead of ${CONFIG.bots.length} rivals.</small>
-    <div class="stages" aria-hidden="true">${stages.map((_, i) =>
-      `<span class="${i < state.levels.featSite ? "done" : ""}"></span>`).join("")}</div>${needs()}</div>
-    <button type="button">${state.levels.featSite < stages.length ? "Build" : "View"}</button>`;
+    <h2><span>The Feat</span><span>${built} of ${stages}</span></h2>
+    <small>Your points: ${score(state)}${held ? ` <span class="points">(${built} Feat + ${held} <i class=i-artifact></i>)</span>` : ""}</small>
+    <div class="stages" aria-hidden="true">${Array.from({ length: stages }, (_, i) =>
+      `<span class="${i < built ? "done" : ""}"></span>`).join("")}</div>${needs()}</div>
+    <button type="button">${built < stages ? "Build" : "View"}</button>`;
 
   $("town").innerHTML = `` + TILES.filter(t => !tut || tut.show.includes(t.id)).map(t => {
     const level = state.levels[t.id], target = level + queued(orders, t.id);
@@ -37,7 +34,7 @@ export function render() {
     const badge = `<b class="${can ? "yes" : "no"}">${target > level ? `${level}→${target}` : level}${can ? " ▲" : ""}</b>`;
     const look = t.makes || (t.type === "featSite" ? "site" : "building");
     return `<button type="button" class="tile ${look}" data-id="${t.id}" style="grid-area:${t.row}/${t.col}"
-      aria-label="${t.name}${level ? `, ${unit(t)} ${level}` : ""}, ${can ? "can upgrade now" : "cannot upgrade now"}"><img src="${ART[isFeat(t) ? "feat" + level : t.type]}" alt="">${level || target || isFeat(t) ? badge : ""}${orders.upgrades.includes(t.id) ? `<em title="Upgrading"><i class=i-hammer></i></em>` : ""}</button>`;
+      aria-label="${t.name}${level ? `, ${unit(t)} ${level}` : ""}, ${can ? "can upgrade now" : "cannot upgrade now"}"><img src="${isFeat(t) ? featArt(level) : ART[t.type]}" alt="">${level || target || isFeat(t) ? badge : ""}${orders.upgrades.includes(t.id) ? `<em title="Upgrading"><i class=i-hammer></i></em>` : ""}</button>`;
   }).join("");
 
   const cap = storageCap(state.levels.storage);

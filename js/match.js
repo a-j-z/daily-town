@@ -1,6 +1,6 @@
 // A match: every town resolved together, and the final standings. No screen code.
 import { CONFIG } from "./config.js";
-import { newState, startDay, endDay, population, armySize, artifactsOwned, headcount, UNITS } from "./rules.js";
+import { newState, startDay, endDay, population, armySize, artifactsOwned, score, defense, headcount, UNITS } from "./rules.js";
 import { botTraits, botOrders } from "./bots.js";
 import { SITES, townSites, townSize } from "./map.js";
 import { fight, plunder } from "./combat.js";
@@ -46,7 +46,7 @@ export function newMatch(seed, strategies = [null, ...CONFIG.bots]) {
     const [site] = empty.splice(Math.floor(random() * empty.length), 1);
     guards[site].artifacts = 1;
   }
-  return { seed, day: CONFIG.start.day, over: false, towns, sites, guards };
+  return { seed, day: CONFIG.start.day, over: false, best: 0, towns, sites, guards };   // best: the most points yet
 }
 
 // The armies due today meet at their targets. Changes `days`, `sites` and `guards`, and returns
@@ -84,7 +84,8 @@ function arrivals(match, days, sites, guards) {
           ...(all ? { artifacts: guards[site].artifacts } : {})
         } : {
           soldiers: home.next.soldiers, scouts: home.next.scouts,
-          ...(detail ? { resources: { ...home.next.resources }, levels: { ...home.next.levels } } : {}),
+          // Its Feat stages are kept back like its artifacts: with the points, either would give away the other.
+          ...(detail ? { resources: { ...home.next.resources }, levels: { ...home.next.levels, ...(all ? {} : { featSite: undefined }) } } : {}),
           ...(all ? { artifacts: home.next.artifacts } : {})
         }),
         others: parties.filter(o => o.army !== army && (o.army.soldiers || o.spotted) && headcount(o.army))
@@ -174,13 +175,10 @@ export const incoming = (match, seat) => match.towns.flatMap((town, from) => tow
   .map(a => ({ seat: from, arrive: a.arrive })))
   .sort((a, b) => a.arrive - b.arrive);
 
-// The Feat stages that some town has reached today for the first time in the match, and who did.
-function featNews(before, after) {
-  const best = towns => Math.max(...towns.map(t => t.state.levels.featSite));
-  const news = [];
-  for (let stage = best(before) + 1; stage <= best(after); stage++)
-    news.push({ stage, seats: after.flatMap((t, seat) => t.state.levels.featSite >= stage ? [seat] : []) });
-  return news;
+// A new highest score in the match, and who holds it. Only points are told: not what they are made of.
+function scoreNews(best, towns) {
+  const top = Math.max(...towns.map(t => score(t.state)));
+  return top <= best ? [] : [{ score: top, seats: towns.flatMap((t, seat) => score(t.state) === top ? [seat] : []) }];
 }
 
 // All players' orders, one per seat, resolve at once. The old match is left unchanged.
@@ -223,7 +221,8 @@ export function resolveDay(match, orders, seed = match.seed) {
       return { ...town, seen, state: results[seat].state };
     })
   };
-  const news = featNews(match.towns, next.towns);
+  const news = scoreNews(match.best, next.towns);
+  if (news.length) next.best = news[0].score;
   const reports = results.map(({ report }, seat) => ({
     ...report,
     news,
@@ -253,12 +252,12 @@ export function playDay(match, myOrders) {
 // All that anyone can see of the towns on the map.
 export const mapView = match => match.towns.map(({ alias, state }, seat) => ({
   seat, alias, site: state.site,
-  feat: state.levels.featSite,
+  score: score(state),
   size: townSize(population(state.levels))
 }));
 
 // Best first. Towns equal on every count share a place.
-const TIE_BREAKS = ["feat", "army", "artifacts", "population", "resources"];
+const TIE_BREAKS = ["score", "defense", "population", "resources"];
 const compare = (a, b) => {
   const key = TIE_BREAKS.find(k => a[k] !== b[k]);
   return key ? b[key] - a[key] : 0;
@@ -267,8 +266,10 @@ const compare = (a, b) => {
 export function standings(match) {
   const rows = match.towns.map(({ alias, strategy, state }, seat) => ({
     seat, alias, strategy,
+    score: score(state),
     feat: state.levels.featSite,
     artifacts: artifactsOwned(state),
+    defense: defense(state),
     army: armySize(state),
     population: population(state.levels),
     resources: Object.values(state.resources).reduce((a, b) => a + b, 0)

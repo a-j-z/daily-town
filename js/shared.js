@@ -8,6 +8,8 @@ export const RESOURCES = { wood: ["<i class=i-wood></i>", "Wood", "woodcutters"]
 export const ART = Object.fromEntries(
   ["townCenter", "storage", "barracks", "feat0", "feat1", "feat2", "feat3", "farm", "woodcutter", "quarry"]
     .map(name => [name, `assets/img/${name}.webp`]));
+// The Feat has art for up to three stages; higher ones keep the last.
+export const featArt = stages => ART[`feat${Math.min(stages, 3)}`];
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -39,7 +41,7 @@ export function save() {
 export function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (!saved?.match?.guards) return;   // saves from before every site had guards start over
+    if (saved?.match?.best == null) return;   // saves from before the points rules start over
     setMatch(saved.match, saved.orders);
     seenHelp = saved.seenHelp;
     reports.push(...saved.reports);

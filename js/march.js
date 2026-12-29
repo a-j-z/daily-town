@@ -47,7 +47,7 @@ function scoutNote(to, n) {
   if (!n) return "";
   const { detail, artifacts } = CONFIG.scouting;
   const rows = isTown(to)
-    ? [["Soldiers and scouts at home", 1], ["Buildings and stored resources", detail], ["Artifacts held", artifacts]]
+    ? [["Soldiers and scouts at home", 1], ["Buildings and stored resources", detail], ["Feat stages and artifacts held", artifacts]]
     : [["Number of guards", 1], ["Stored resources", detail], ["Whether there is an artifact", artifacts]];
   return `<div class="sees"><p>If ${n === 1 ? "your scout survives" : `all ${n} scouts survive`}, you will see:</p><ul>${rows.map(([what, need]) =>
     n >= need ? `<li>✅ ${what}</li>` : `<li class="no">❌ ${what} <small>needs ${need}</small></li>`).join("")}</ul></div>`;
@@ -151,6 +151,40 @@ export function homeCard(a, coming) {
     `<p>${units(a)}${loot ? `, bringing ${loot}` : a.soldiers ? ", empty-handed" : ""}.</p>`);
 }
 
+// Where a unit's picture stands for a whole group, soldiers come first.
+const icon = list => `<i class=i-${list.some(a => a.soldiers) ? "soldier" : "scout"}></i>`;
+
+// The armies ordered today: a card of its own for one, and a row each for more.
+export function marchCards(list, edit) {
+  if (list.length < 2) return list.map(a => marchCard(a, edit)).join("");
+  const rows = list.map(a => {
+    const name = placeName(a.to), when = a.arrive ? a : trip(state, a.to);
+    return `<tr ${edit ? `data-edit="march" data-to="${a.to}"` : ""}>
+      <td>${edit ? `<button type="button" class="edit">${name} ›</button>` : name}</td>
+      <td>${units(a)}${a.soldiers ? `<small>${INTENTS[a.intent][0]}</small>` : ""}</td>
+      <td>Day ${when.arrive}<small>home ${when.home}</small></td>
+      <td><button type="button" class="drop" data-unsend="${a.to}" aria-label="Cancel the march to ${name}">✕</button></td></tr>`;
+  }).join("");
+  return card("troops", `${icon(list)}${list.length} marches`,
+    `<table class="group"><tr><th>To</th><th>Sending</th><th>Arrive</th><th></th></tr>${rows}</table>`);
+}
+
+// Armies getting home. Ones that bring the same are listed together.
+export function homeCards(list, coming) {
+  if (list.length < 2) return list.map(a => homeCard(a, coming)).join("");
+  const groups = new Map();
+  for (const a of list) {
+    const loot = [a.artifacts && relics(a.artifacts), amounts(a.loot)].filter(Boolean).join(", ");
+    const key = `${units(a)}|${loot}`;
+    if (!groups.has(key)) groups.set(key, { army: a, loot, from: [] });
+    groups.get(key).from.push(placeName(a.from));
+  }
+  const rows = [...groups.values()].map(({ army, loot, from }) => [from.join(", "),
+    `${units(army)}${from.length > 1 ? " each" : ""}<small>${loot || (army.soldiers ? "empty-handed" : "")}</small>`]);
+  return card("troops", `${icon(list)}${coming ? "Coming home" : "Home"} from ${list.length} places`,
+    table(["From", "Who and what"], rows));
+}
+
 export const incomingCard = list => !list?.length ? "" : card("alarm", "⚠️ An army is on the way",
   list.map(a => `<p><strong>${match.towns[a.seat].alias}</strong> attacks your town on day ${a.arrive}.</p>`).join("")
   + `<p>You can't see how big it is or what it means to do.</p>`);
@@ -224,14 +258,17 @@ export function battleCard(battle, sent) {
   }
   const fought = others.some(headcount);
   const hurt = headcount(me.lost) || (defending && attackers.some(s => s.artifacts || Object.values(s.took).some(Boolean)));
-  // A scouts column only when a scout was there to be seen.
+  // A scouts column only when a scout was there to be seen. Each kind then shows its own losses under
+  // its number, in place of one column that adds them together.
   const kinds = UNITS.filter(k => k === "soldiers" || battle.sides.some(s => s[k]));
+  const mixed = kinds.length > 1;
   const rows = [me, ...others].map(s => [`${name(s)}<small>${s.seat === null ? "on guard" : role[s.role]}</small>`,
-    ...kinds.map(k => s[k]), headcount(s.lost), s.strength]);
+    ...kinds.map(k => mixed && s.lost[k] ? `${s[k]}<small class="fell">−${s.lost[k]}</small>` : s[k]),
+    ...(mixed ? [] : [headcount(s.lost)]), s.strength]);
   const { soldiers: soldier, scouts: scout } = CONFIG.units;
   return card(hurt ? "alarm" : "troops", `⚔️ ${title}`,
-    (fought || defending ? table(["Army", ...kinds.map(k => NAMES[k]), "Lost", "Strength"], rows)
-      + `<p class="note">A soldier's strength is ${soldier.defense} at home and ${soldier.attack} away.${guards ? " Guards count as soldiers at home." : ""}${kinds.length > 1 ? ` A scout's is ${scout.attack}.` : ""}</p>` : "")
+    (fought || defending ? table(["Army", ...kinds.map(k => NAMES[k]), ...(mixed ? [] : ["Lost"]), "Strength"], rows)
+      + `<p class="note">A soldier's strength is ${soldier.defense} at home and ${soldier.attack} away.${guards ? " Guards count as soldiers at home." : ""}${mixed ? ` A scout's is ${scout.attack}. Red numbers are losses.` : ""}</p>` : "")
     + (fought || defending ? `<p><strong>Why:</strong> ${why(battle, me, others)}${defending && sent ? ` The ${units(sent)} you sent out had already left.` : ""}</p>` : "")
     + `<p>${spoils}</p>`);
 }

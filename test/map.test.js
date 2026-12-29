@@ -33,10 +33,10 @@ test("towns start at least 45 degrees apart, at sites fixed by the seed", () => 
   assert.deepEqual(newMatch(9).towns.map(t => t.state.site), newMatch(9).towns.map(t => t.state.site));
 });
 
-test("the map shows where towns are, their Feat and a rough size, and nothing else", () => {
+test("the map shows where towns are, their points and a rough size, and nothing else", () => {
   const view = mapView(newMatch(1));
   assert.equal(view.length, 8);
-  assert.deepEqual(Object.keys(view[0]), ["seat", "alias", "site", "feat", "size"]);
-  assert.ok(view.every(t => t.size === "small" && t.feat === 0));
+  assert.deepEqual(Object.keys(view[0]), ["seat", "alias", "site", "score", "size"]);
+  assert.ok(view.every(t => t.size === "small" && t.score === 0));
   assert.deepEqual([16, 17, 27, 28].map(townSize), ["small", "medium", "medium", "large"]);
 });

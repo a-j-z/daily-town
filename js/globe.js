@@ -7,7 +7,7 @@ import { freeToSend, trip } from "./rules.js";
 import { openSend, planned, unsend } from "./march.js";
 import { render } from "./town.js";
 import { summary, showIntel, age } from "./intel.js";
-import { units } from "./cards.js";
+import { units, count } from "./cards.js";
 
 const canvas = $("globe"), box = $("mapBox"), ctx = canvas.getContext("2d");
 const sprite = new Image();
@@ -150,7 +150,7 @@ function draw() {
     ctx.drawImage(sprite, p.x - size / 2, p.y - size / 2, size, size);
     if (p.z > 0.08) {
       const name = town.seat === 0 ? "You" : town.alias;
-      text(`${threat(p.site) ? "⚠️ " : ""}${name}${town.feat ? ` ★${town.feat}` : ""}`, p.x, p.y + size / 2 + 7);
+      text(`${threat(p.site) ? "⚠️ " : ""}${name}${town.score ? ` ★${town.score}` : ""}`, p.x, p.y + size / 2 + 7);
     }
   });
   // a gem over every place last seen holding an artifact
@@ -187,7 +187,7 @@ function info() {
   const known = summary(chosen);
   const intel = known ? `<br>${known} <button type="button" data-intel>Details</button>` : "";
   if (!town) return `${known ? placeName(chosen) : "Unexplored site"}: ${days(away)} each way${intel}${news(chosen)}`;
-  const about = `${capital(town.size)} town, Feat ${town.feat} of ${CONFIG.featStages.length}`;
+  const about = `${capital(town.size)} town, ${count(town.score, "point")}`;
   return town.seat === 0 ? `${town.alias}: your town<br>${about}` : `${town.alias}: ${days(away)} each way<br>${about}${intel}${news(chosen)}`;
 }
 
@@ -196,7 +196,7 @@ function list() {
   // Every town, and every site I have been to or am headed for.
   const sites = SITES.map((_, site) => site).filter(site => townAt(site) || seen(site) || sending(site))
     .sort((a, b) => arc(from, a) - arc(from, b));
-  $("townList").innerHTML = `<div class="row names"><span>Town</span><span>Size</span><span>Feat</span><span>Travel</span></div>`
+  $("townList").innerHTML = `<div class="row names"><span>Town</span><span>Size</span><span>Points</span><span>Travel</span></div>`
     + sites.map(site => {
       const t = townAt(site), mine = t?.seat === 0;
       const flags = `${threat(site) ? " ⚠️" : ""}${!mine && sending(site) ? " ⚔️" : ""}`;
@@ -204,7 +204,7 @@ function list() {
       const gem = !mine && holds(site) ? " <i class=i-artifact></i>" : "";
       return `<button type="button" class="row ${mine ? "you" : ""} ${site === chosen ? "on" : ""}" data-site="${site}">
       <span>${t ? t.alias : placeName(site)}${mine ? " (you)" : ""}${gem}${flags}${t && looked ? `<small>${seen(site).scout ? "Scouted" : "Visited"} ${age(Math.max(seen(site).scout?.day ?? 0, seen(site).visit?.day ?? 0))}</small>` : ""}</span>${t
-        ? `<span>${capital(t.size)}</span><span>${t.feat}/${CONFIG.featStages.length}</span>`
+        ? `<span>${capital(t.size)}</span><span>${t.score}</span>`
         : `<span class="wide">${looked ? `Seen ${age(Math.max(seen(site).scout?.day ?? 0, seen(site).visit?.day ?? 0))}` : "Unexplored"}</span>`}<span>${mine ? "Home" : days(travelDays(from, site))}</span></button>`;
     }).join("");
 }
@@ -250,10 +250,15 @@ function sendButton() {
   $("mapSend").textContent = chosen !== null && planned(chosen) ? "Change orders" : "Send units";
 }
 
-// Scouts sent with a single tap: one to count guards, or a party big enough to find artifacts. A second
-// tap takes a lone party back.
-const PARTY = CONFIG.scouting.artifacts;
+// Scouts sent with a single tap: as many as it takes for each thing they can see. A second tap takes
+// a lone party back.
+const { detail, artifacts } = CONFIG.scouting;
+const PARTIES = [1, detail, artifacts];
+const scoutButton = n => $(`mapScout${n}`);
 const lone = (order, scouts) => order?.scouts === scouts && !order.soldiers;
+
+// What that many scouts add to what fewer would see.
+const sees = town => town ? ["their units", "+ buildings, stores", "+ Feat, artifacts"] : ["guards", "+ resources", "+ artifacts"];
 
 function scoutButtons() {
   const away = chosen !== null && chosen !== home().site;
@@ -261,25 +266,28 @@ function scoutButtons() {
   const ordered = order?.scouts || 0;
   const free = away ? freeToSend(state, orders, chosen, "scouts") - ordered : 0;
   const shut = match.over || !away || trip(state, chosen).arrive > CONFIG.days + 1;
+  const labels = sees(away && townAt(chosen));
 
-  $("mapScout").disabled = shut || (!lone(order, 1) && free < 1);
-  $("mapScout").textContent = lone(order, 1) ? "Unsend scout" : ordered ? "Add a scout"
-    : away && free < 1 ? "No scouts free" : "Send 1 scout";
-
-  const more = PARTY - ordered;   // still needed for a party
-  $("mapScouts").disabled = shut || (!lone(order, PARTY) && (more <= 0 || free < more));
-  $("mapScouts").textContent = lone(order, PARTY) ? `Unsend ${PARTY} scouts`
-    : away && more <= 0 ? `${ordered} scouts ordered`
-    : ordered ? `Make it ${PARTY} scouts`
-    : away && free < more ? `Under ${PARTY} scouts free`
-    : order ? `Add ${PARTY} scouts` : `Send ${PARTY} scouts`;
+  PARTIES.forEach((n, i) => {
+    // One more scout can always be added. A party is only topped up to its number.
+    const more = n === 1 ? 1 : n - ordered;
+    const undo = lone(order, n);
+    const short = away && more > 0 && free < more;
+    const text = undo ? `Unsend ${count(n, "scout")}`
+      : n === 1 && ordered ? "Add a scout"
+      : ordered && more > 0 ? `Make it ${count(n, "scout")}`
+      : short ? (n === 1 ? "No scouts free" : `Under ${n} free`)
+      : `Send ${count(n, "scout")}`;
+    scoutButton(n).disabled = shut || (!undo && (more <= 0 || short));
+    scoutButton(n).innerHTML = `${text}<small>${labels[i]}</small>`;
+  });
 }
 
 // Brings the order to the chosen place up to `scouts`, or takes back a lone party of that many.
 function sendScouts(scouts) {
   const order = planned(chosen);
   if (lone(order, scouts)) unsend(chosen);
-  else if (order) order.scouts = Math.max(scouts, order.scouts + (scouts === 1 ? 1 : 0));
+  else if (order) order.scouts = scouts === 1 ? order.scouts + 1 : Math.max(scouts, order.scouts);
   else orders.march.push({ to: chosen, soldiers: 0, scouts, intent: "loot" });
   render();
   refresh();
@@ -336,8 +344,7 @@ canvas.addEventListener("pointercancel", () => start = null);
 
 $("mapButton").addEventListener("click", () => openMap());
 $("mapSend").addEventListener("click", () => openSend(chosen, refresh));
-$("mapScout").addEventListener("click", () => sendScouts(1));
-$("mapScouts").addEventListener("click", () => sendScouts(PARTY));
+PARTIES.forEach(n => scoutButton(n).addEventListener("click", () => sendScouts(n)));
 $("mapClose").addEventListener("click", () => box.close());
 $("mapHome").addEventListener("click", () => { choose(null); turnTo(home().site); });
 $("townList").addEventListener("click", e => {

@@ -59,12 +59,26 @@ export const artifactsOwned = state => state.artifacts + state.armies.reduce((su
 export const typeOf = id => TILES.find(t => t.id === id);
 export const isFeat = t => t.type === "featSite";
 export const unit = t => isFeat(t) ? "stage" : "level";
-export const maxLevel = t => isFeat(t) ? CONFIG.featStages.length : t.makes ? CONFIG.maxLevel.field
+// What a Feat stage costs, counting from 1.
+export const featCost = stage => times(CONFIG.feat.cost, CONFIG.feat.growth ** (stage - 1));
+// The highest stage whose cost the biggest storage can hold.
+export function featLimit() {
+  const room = storageCap(CONFIG.maxLevel.townCenter + CONFIG.levelsAboveTownCenter);
+  let stage = 0;
+  while (Math.max(...Object.values(featCost(stage + 1))) <= room) stage++;
+  return stage;
+}
+// Points: one for each Feat stage and one for each artifact held.
+export const score = state => state.levels.featSite + artifactsOwned(state);
+// How strong all of a town's units would be defending, wherever they are.
+export const defense = state => UNITS.reduce((sum, k) =>
+  sum + (state[k] + away(state, k)) * CONFIG.units[k].defense, 0);
+export const maxLevel = t => isFeat(t) ? featLimit() : t.makes ? CONFIG.maxLevel.field
   : t.type === "townCenter" ? CONFIG.maxLevel.townCenter
   : CONFIG.maxLevel.townCenter + CONFIG.levelsAboveTownCenter;
 export const unitCost = (kind, level) => Object.fromEntries(Object.entries(CONFIG.units[kind].cost)
   .map(([r, n]) => [r, Math.round(n * (1 - CONFIG.barracksDiscount * (level - 1)))]));
-export const upgradeCost = (t, level) => isFeat(t) ? CONFIG.featStages[level] || {} : Object.fromEntries(Object.entries(
+export const upgradeCost = (t, level) => isFeat(t) ? level < featLimit() ? featCost(level + 1) : {} : Object.fromEntries(Object.entries(
   CONFIG.upgradeCost[t.type === "townCenter" ? "townCenter" : "standard"]).map(([r, n]) => [r, Math.round(n + level * level * n * CONFIG.costWeight)]));
 
 // Each entry in orders.upgrades is one level, so a building can appear more than once.
@@ -97,9 +111,6 @@ export function checkUpgrade(state, orders, id) {
   const cap = storageCap(state.levels.storage);
   const short = Object.entries(cost).filter(([r, n]) => n > left[r]).map(([r, n]) => `${n - left[r]} more ${r}`);
   const maxed = level >= maxLevel(t);
-  // Artifacts are only checked, at home, when a Feat stage is ordered.
-  const relics = isFeat(t) ? (CONFIG.featArtifacts[level] || 0) - state.artifacts : 0;
-  if (relics > 0) short.push(`${relics} more artifact${relics === 1 ? "" : "s"}`);
   let reason = null;
   if (state.over) reason = "The game is over.";
   else if (maxed) reason = "Already at the highest level.";

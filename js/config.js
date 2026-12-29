@@ -28,19 +28,17 @@ export const CONFIG = {
   // away. Looters wipe them out to the last only with `overrun` times their strength.
   guards: { range: [1, 20], regrow: 1, overrun: 3 },
   // `carry` is the room one takes up in an army's load.
-  artifacts: { count: 8, carry: 100 },
+  artifacts: { count: 12, carry: 100 },
   // Every site without a town gathers wood, stone and grain, and can be looted.
   siteResources: { startMax: 100, perDay: 20, max: 300 },
-  featStages: [
-    { wood: 200, stone: 200, grain: 100 },
-    { wood: 400, stone: 400, grain: 200 },
-    { wood: 800, stone: 800, grain: 400 }
-  ],
-  featArtifacts: [0, 1, 2],   // artifacts that must be at home to order each stage. They aren't used up.
+  // The Feat has no set number of stages. Each costs `growth` times the one before (stage 3 is 1200 wood,
+  // 1200 stone, 600 grain), so in the end what storage can hold is what stops it. Each stage and each
+  // artifact held is one point, and the points decide the match.
+  feat: { cost: { wood: 300, stone: 300, grain: 150 }, growth: 2 },
   map: { sites: 96, townSpacing: 45, degreesPerDay: 60 },   // degrees of arc
   townSize: { medium: 17, large: 28 },   // population where a town looks bigger from the map
   // A match: my town is the first seat, and each bot here takes one of the others.
-  bots: ["economy", "economy", "raider", "raider", "defender", "hunter", "hunter"],
+  bots: ["economy", "builder", "raider", "raider", "defender", "hunter", "hunter"],
   extraBot: "defender",   // takes my seat in bot-only matches
   aliases: ["Acorn", "Bramble", "Clover", "Ember", "Fennel", "Hazel", "Indigo", "Juniper",
     "Kestrel", "Larkspur", "Marigold", "Nutmeg", "Otter", "Pebble", "Quill", "Rowan",

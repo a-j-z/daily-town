@@ -204,14 +204,14 @@ test("a bot's view holds nothing hidden about other towns", () => {
   assert.deepEqual(view.towns, mapView(newMatch(1)));
 });
 
-test("the first town to reach each Feat stage is news to everyone, once", () => {
+test("a new highest score is news to everyone, once", () => {
   const match = quiet();
   for (const t of match.towns) Object.assign(t.state.resources, { wood: 300, stone: 300, grain: 300 });
   const build = seats => seats.reduce((orders, seat) => { orders[seat] = { upgrades: ["featSite"], train: 0 }; return orders; }, []);
   const first = resolveDay(match, build([2, 5]));
-  assert.deepEqual(first.reports[0].news, [{ stage: 1, seats: [2, 5] }]);
+  assert.deepEqual(first.reports[0].news, [{ score: 1, seats: [2, 5] }]);
   assert.deepEqual(first.reports[7].news, first.reports[0].news);
   const second = resolveDay(first.match, build([3]));
   assert.equal(second.match.towns[3].state.levels.featSite, 1);
-  assert.deepEqual(second.reports[0].news, [], "reaching stage 1 second is not news");
+  assert.deepEqual(second.reports[0].news, [], "reaching 1 point second is not news");
 });
