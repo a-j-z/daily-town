@@ -16,7 +16,7 @@ const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 // The game being played. Other files read these directly and change them through the setters.
 export let match = newMatch(randomSeed());
 export let state = match.towns[0].state;   // my town; the tutorial swaps in a practice one
-const noOrders = () => ({ upgrades: [], train: 0, trainScouts: 0, march: [] });
+const noOrders = () => ({ upgrades: [], train: 0, trainScouts: 0, march: [], offer: null, accept: [] });
 export let orders = noOrders();
 export const reports = [];   // one per finished day, oldest first
 export let seenHelp = false;
@@ -41,7 +41,7 @@ export function save() {
 export function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (saved?.match?.best == null) return;   // saves from before the points rules start over
+    if (saved?.match?.towns[0].state.battle === undefined) return;   // saves from before battle points start over
     setMatch(saved.match, saved.orders);
     seenHelp = saved.seenHelp;
     reports.push(...saved.reports);

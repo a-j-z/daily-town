@@ -134,7 +134,7 @@ test("each report's sums add up, for soldiers and resources", () => {
       const day = playDay(match);
       for (const report of day.reports) {
         for (const r of report.resources) assert.equal(r.after,
-          r.before - r.spent - r.taken + r.brought + r.made - r.lost - (r.popAte || 0) - (r.eaten || 0), `${r.res} ${seed}`);
+          r.before - r.spent - r.taken - r.sent + r.brought + r.goods + r.made - r.lost - (r.popAte || 0) - (r.eaten || 0), `${r.res} ${seed}`);
         for (const a of [report.army.soldiers, report.army.scouts])
           assert.equal(a.after + a.away, a.before + a.awayBefore + a.trained - a.fell - a.fellAway - a.deserted);
       }
@@ -200,7 +200,7 @@ test("armies still out count towards the standings", () => {
 
 test("a bot's view holds nothing hidden about other towns", () => {
   const view = botView(newMatch(1), 1);
-  assert.deepEqual(Object.keys(view), ["seat", "town", "towns", "incoming", "seen"]);
+  assert.deepEqual(Object.keys(view), ["seat", "town", "towns", "incoming", "market", "offers", "seen"]);
   assert.deepEqual(view.towns, mapView(newMatch(1)));
 });
 

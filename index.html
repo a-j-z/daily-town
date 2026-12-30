@@ -12,12 +12,13 @@
 <body>
 <header>
   <div class="top"><button type="button" id="help" aria-label="Help">?</button><div class="daybar" aria-hidden="true"><i id="dayFill"></i></div><strong id="day"></strong></div>
-  <section class="feat" id="feat" aria-label="The Feat"></section>
+  <section id="points" aria-label="Your points"></section>
   <div id="coach" aria-live="polite"></div>
 </header>
 <main>
   <div id="map"><div id="town"></div></div>
   <button type="button" id="mapButton"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2c-7 6-7 14 0 20M12 2c7 6 7 14 0 20"/></svg>Map</button>
+  <button type="button" id="marketButton"></button>
   <button type="button" id="alarm" hidden></button>
   <dialog id="panel" aria-labelledby="panelTitle">
     <div class="head"><h3 id="panelTitle"></h3></div>
@@ -48,6 +49,13 @@
   <p id="siteInfo" aria-live="polite"></p>
   <div id="townList"></div>
   <nav><button type="button" id="mapScout1"></button><button type="button" id="mapScout3"></button><button type="button" id="mapScout5"></button><button type="button" id="mapHome">My town</button><button type="button" id="mapSend">Send units</button><button type="button" id="mapClose" aria-label="Close" autofocus>×</button></nav>
+</dialog>
+<dialog id="marketBox" aria-labelledby="marketTitle">
+  <div class="head"><h3 id="marketTitle">Market</h3></div>
+  <div id="marketTabs" class="tabs"></div>
+  <div id="marketBody"></div>
+  <div class="forecast"><p id="marketWarn" class="lose" aria-live="polite" hidden></p><div id="marketRes"></div></div>
+  <nav><button type="button" id="marketGo" hidden></button><button type="button" id="marketClose" aria-label="Close" autofocus>×</button></nav>
 </dialog>
 <dialog id="sendBox" aria-labelledby="sendTitle">
   <div class="head"><h3 id="sendTitle"></h3></div>

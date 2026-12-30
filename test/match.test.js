@@ -88,14 +88,13 @@ test("a full bot match takes under a second", () => {
   assert.ok(performance.now() - start < 1000);
 });
 
-test("the builder bot goes past three stages and never marches", () => {
+test("the builder bot goes past three stages", () => {
   let past = 0;
   for (let seed = 1; seed <= 10; seed++) {
     let match = newMatch(seed, bots);
     const seat = bots.indexOf("builder");
     while (!match.over) {
       const day = playDay(match, none);
-      assert.equal(day.orders[seat].march.length, 0);
       match = day.match;
     }
     past += match.towns[seat].state.levels.featSite > 3;

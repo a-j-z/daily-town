@@ -1,7 +1,7 @@
 // Town rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newState, resolveTown, checkUpgrade, available, produced, storageCap } from "../js/rules.js";
+import { newState, resolveTown, checkUpgrade, available, produced, storageCap, typeOf, upgradeCost, unitCost } from "../js/rules.js";
 
 const none = { upgrades: [], train: 0 };
 
@@ -63,4 +63,15 @@ test("grain is eaten before the storage limit applies", () => {
   assert.equal(grain.popAte, 9);
   assert.equal(state.resources.grain, 300);   // 300 + 80 made − 9 eaten, then cut to 300
   assert.equal(grain.lost, 71);
+});
+
+test("nothing has a top level, and costs grow by the same proportion as production", () => {
+  const { standard, townCenter } = { standard: typeOf("farm1"), townCenter: typeOf("townCenter") };
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(level => upgradeCost(standard, level).wood), [70, 125, 215, 375, 655, 1150]);
+  assert.equal(upgradeCost(townCenter, 1).wood, 140);
+  const state = newState();
+  Object.assign(state.levels, { townCenter: 20, storage: 22, farm1: 19, barracks: 20 });
+  state.resources = { wood: 1e9, stone: 1e9, grain: 1e9 };
+  for (const id of ["farm1", "barracks", "townCenter"]) assert.equal(checkUpgrade(state, none, id).reason, null, id);
+  assert.ok(Object.values(unitCost("soldiers", 30)).every(n => n >= 1), "soldiers never become free");
 });

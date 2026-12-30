@@ -14,5 +14,6 @@ export const units = group => [group.soldiers && count(group.soldiers, "soldier"
   .filter(Boolean).join(" and ") || "nobody";
 export const relics = n => `<i class=i-artifact></i> ${count(n, "artifact")}`;
 export const resourceName = r => `${RESOURCES[r][0]} ${RESOURCES[r][1]}`;
+export const goods = (r, n) => `${RESOURCES[r][0]} ${n} ${r}`;
 export const amounts = loot => Object.entries(loot).filter(([, n]) => n)
   .map(([r, n]) => `${RESOURCES[r][0]} ${n} ${r}`).join(", ");

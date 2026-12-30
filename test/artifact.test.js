@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CONFIG } from "../js/config.js";
-import { newState, resolveTown, checkUpgrade, featCost, featLimit } from "../js/rules.js";
+import { newState, resolveTown, checkUpgrade, featCost } from "../js/rules.js";
 import { newMatch, resolveDay, standings, mapView } from "../js/match.js";
 import { SITES, travelDays } from "../js/map.js";
 
@@ -24,18 +24,21 @@ function setup(guards, soldiers, stock = 0) {
   return { match, site };
 }
 
-test("every empty site has guards, and 8 of them an artifact", () => {
+test("every empty site has guards, and the artifacts are scattered among them", () => {
+  let doubled = 0;
   for (let seed = 1; seed <= 50; seed++) {
     const { guards, sites } = newMatch(seed);
     assert.deepEqual(guards.map(g => !g), sites.map(s => !s), "guards wherever there is no town");
     const empty = guards.filter(Boolean);
-    assert.equal(empty.filter(g => g.artifacts).length, CONFIG.artifacts.count);
+    assert.equal(empty.reduce((sum, g) => sum + g.artifacts, 0), CONFIG.artifacts.count);
+    doubled += empty.filter(g => g.artifacts > 1).length;
     for (const g of empty) {
       const [low, high] = CONFIG.guards.range;
       assert.equal(g.guards, g.full);
       assert.ok(g.full >= low && g.full <= high);
     }
   }
+  assert.ok(doubled, "a site can get more than one");
 });
 
 test("a conquering army that beats the guards takes the artifact, at the cost of loot room", () => {
@@ -164,17 +167,18 @@ test("a town's artifacts take 5 surviving scouts to see", () => {
 
 test("Feat stages need no artifacts, double in price and go past 3", () => {
   assert.deepEqual(featCost(3), { wood: 1200, stone: 1200, grain: 600 });
-  assert.equal(featLimit(), 5, "stage 6 costs more than the biggest storage holds");
   const state = newState();
   Object.assign(state.levels, { featSite: 3, storage: 7, townCenter: 5 });
   state.resources = { wood: 2400, stone: 2400, grain: 1200 };
   const built = resolveTown(state, { upgrades: ["featSite"], train: 0 }).state;
   assert.equal(built.levels.featSite, 4);
-  built.levels.featSite = 5;
-  assert.equal(checkUpgrade(built, { upgrades: [], train: 0 }, "featSite").maxed, true);
+  // There is no last stage: only the town center and what storage holds are in the way.
+  Object.assign(built.levels, { featSite: 9, storage: 14, townCenter: 12 });
+  built.resources = { wood: 153600, stone: 153600, grain: 76800 };
+  assert.equal(checkUpgrade(built, { upgrades: [], train: 0 }, "featSite").reason, null);
 });
 
-test("points are Feat stages plus artifacts, and ties go to defensive strength", () => {
+test("points are Feat stages plus artifacts, and with no battles ties go to defensive strength", () => {
   const match = quiet();
   match.towns[1].state.levels.featSite = 2;
   match.towns[2].state.artifacts = 1;

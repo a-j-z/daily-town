@@ -34,6 +34,23 @@ export function fight(sides) {
   });
 }
 
+// Battle points for each side of a fight. A unit that dies is worth the strength it fought with, split
+// between the sides that aimed at it by how much of the damage was theirs. `counts` says whose dead are
+// worth anything.
+export function credit(fought, counts) {
+  const total = fought.reduce((sum, s) => sum + s.strength, 0);
+  const won = fought.map(() => 0);
+  fought.forEach(side => {
+    const worth = !counts(side) ? 0 : KINDS.reduce((sum, k) => sum
+      + ((side[k] || 0) - side.left[k]) * CONFIG.units[k][side.role === "defend" ? "defense" : "attack"], 0);
+    if (!worth) return;
+    const aims = fought.map(o => o === side || !o.strength ? 0 : o.strength / (total - o.strength));
+    const aimed = aims.reduce((a, b) => a + b, 0);
+    if (aimed) aims.forEach((aim, i) => won[i] += worth * aim / aimed);
+  });
+  return won.map(Math.round);
+}
+
 // The damage aimed at a side, as a multiple of its own strength. Sides need only a `strength`.
 export const pressure = (side, sides, total = sides.reduce((sum, s) => sum + s.strength, 0)) =>
   side.strength ? sides.reduce((sum, o) => o === side || !o.strength ? sum : sum + o.strength / (total - o.strength), 0) : 0;

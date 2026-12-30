@@ -1,6 +1,6 @@
 # Daily Town
 
-A once-a-day town-building strategy game. This is Step 1 in progress: a 30-day match against 7 bots.
+A once-a-day town-building strategy game. Step 1 is complete: a 30-day match against 7 bots on one map. Step 1.5, making the rules easy to learn, is next.
 
 ## Run it
 
@@ -29,6 +29,7 @@ GitHub Pages serves these files as they are, with no build step.
 | `js/combat.js` | Fighting and looting |
 | `js/march.js` | Send panel, march and battle cards |
 | `js/intel.js` | What I know about other places, and scout report cards |
+| `js/market.js` | The market screen |
 | `js/cards.js` | Card and table builders |
 | `js/map.js` | Sites, distances and town placement. No screen code |
 | `js/bots.js` | Bot players. No screen code |

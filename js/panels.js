@@ -1,12 +1,13 @@
 // Building panels, the plan and the daily reports.
 import { CONFIG } from "./config.js";
-import { TILES, UNITS, TRAINING, upkeepOf, produced, storageCap, times, population, typeOf, isFeat, unit, unitCost, queued, totalCost, checkUpgrade, checkTrain, away, available, resolveTown, featCost, featLimit } from "./rules.js";
-import { incoming } from "./match.js";
+import { TILES, UNITS, TRAINING, upkeepOf, produced, storageCap, times, population, typeOf, isFeat, unit, unitCost, queued, totalCost, checkUpgrade, checkTrain, away, available, stored, onOffer, resolveTown, featCost } from "./rules.js";
+import { incoming, myOffers } from "./match.js";
 import { $, RESOURCES, ART, featArt, match, state, orders, reports, tut } from "./shared.js";
-import { card, cells, table, resourceName, count, editable } from "./cards.js";
+import { card, cells, table, resourceName, goods, count, editable } from "./cards.js";
 import { scoutCards } from "./intel.js";
 import { marchCards, homeCards, incomingCard, awayCard, battleCard, unsend, openSend } from "./march.js";
 import { openMap } from "./globe.js";
+import { openMarket, untake } from "./market.js";
 import { render, place } from "./town.js";
 
 export let selected;   // id of the tile whose panel is open
@@ -24,8 +25,9 @@ function detail(t) {
 
 function featHtml() {
   const built = state.levels.featSite, target = built + queued(orders, "featSite");
-  return `<p class="step">Each stage is 1 point, and so is each artifact you hold. The most points at the end of day ${CONFIG.days} wins. Everyone sees your points, but not what they are made of.</p>`
-    + Array.from({ length: featLimit() }, (_, i) => {
+  return `<p class="step">Each stage is 1 point, and so is each artifact you hold. Killing rivals' units earns points too. The most points at the end of day ${CONFIG.days} wins. Everyone sees your total, but not what it is made of.</p>`
+    // The stages go on without end: those built or planned, and the next two.
+    + Array.from({ length: target + 2 }, (_, i) => {
       const cost = featCost(i + 1);
       let need = 1;
       while (storageCap(need) < Math.max(...Object.values(cost))) need++;
@@ -81,6 +83,58 @@ function armyCard(army, kind, planning) {
     planning && a.trained ? `<button type="button" data-train="-1" data-unit="${kind}" aria-label="Cancel 1 ${name}">✕</button>` : "", data);
 }
 
+// ---------- Trade ----------
+// Today's trade orders, each tappable to go to the market.
+function tradeOrders({ day, trade }) {
+  const order = (title, rows, note, attribute, name) => {
+    const { data, link } = tut ? { data: "", link: "" } : editable(`data-edit="market"`);
+    return card("trade", title, table([], rows) + note + link,
+      `<button type="button" ${attribute} aria-label="${name}">✕</button>`, data);
+  };
+  const posted = trade.offer && order("⇄ Your new offer",
+    [["You give", goods(trade.offer.give, trade.offer.amount)], ["You ask", goods(trade.offer.want, trade.offer.ask)]],
+    `<p>Others can take it for ${CONFIG.trade.days} days, starting tomorrow. Until then the ${trade.offer?.give} stays in your storage, where raiders can take it.</p>`,
+    "data-unoffer", "Remove your offer");
+  const taken = trade.accept.map(o => order("⇄ Taking an offer",
+    [["You pay", goods(o.want, o.ask)], ["You get", goods(o.give, o.amount)], ["Arrives", `day ${day + o.days}`]],
+    `<p>Goods change hands after the fighting. If either town has been raided, the trade shrinks to match.</p>`,
+    `data-untake="${o.id}"`, "Cancel taking this offer"));
+  // Offers of mine that run out tonight.
+  const ending = tut ? [] : myOffers(match, 0).filter(o => o.left === 1).map(o => card("trade", "⇄ Offer ends tonight",
+    `<p>If nobody takes your offer of ${goods(o.give, o.amount)} for ${goods(o.want, o.ask)}, your ${o.give} is free to spend again tomorrow.</p>`));
+  return (posted || "") + taken.join("") + ending.join("");
+}
+
+// What a deal or a failed one says to me. `short` and `mine` say whose goods ran low.
+function tradeLine(e, when) {
+  const offered = goods(e.give, e.amount);
+  if (e.kind === "sold") return `<strong>Your offer was taken:</strong> ${goods(e.want, e.price)} for your ${goods(e.give, e.goods)}. ${when(e.arrive)}`
+    + (e.short ? `<br><span class="warn">The offer was for ${e.amount}, but ${e.short === "me" ? `you no longer had it all` : `the other town couldn't pay in full`}, so the trade shrank to match.</span>` : "");
+  if (e.kind === "bought") return `<strong>You paid ${goods(e.want, e.price)}</strong> for ${goods(e.give, e.goods)}. ${when(e.arrive)}`
+    + (e.short ? `<br><span class="warn">The offer was for ${e.amount}, but ${e.short === "me" ? `you could no longer pay in full` : `the other town no longer had it all`}, so the trade shrank to match.</span>` : "");
+  if (e.kind === "off") return e.mine
+    ? `<strong>Your offer of ${offered} is cancelled.</strong> A town took it, but you had no ${e.give} left.`
+    : `<strong>The offer of ${offered} you took is cancelled:</strong> the other town had no ${e.give} left. You paid nothing.`;
+  if (e.kind === "unpaid") return e.mine
+    ? `<strong>Trade cancelled:</strong> you had no ${e.want} left to pay for the offer of ${offered}.`
+    : `<strong>Trade cancelled:</strong> a town took your offer of ${offered} but had no ${e.want} left to pay. ${e.open ? "The offer is still open." : "The offer has now ended."}`;
+  if (e.kind === "expired") return `Nobody took your offer, so your ${goods(e.give, e.amount)} is free to spend again.`;
+  return `Another town got the offer of ${offered}, being closer or winning a draw. You paid nothing.`;
+}
+
+// What happened in the market on a day, as one card.
+function tradeCard({ day, trade }) {
+  const when = arrive => arrive <= day + 1 ? "It has arrived." : `It arrives on day ${arrive}.`;
+  const { offer, events, arrived } = trade;
+  const lines = [
+    ...(offer ? [`You posted an offer: ${goods(offer.give, offer.amount)} for ${goods(offer.want, offer.ask)}.`] : []),
+    ...events.map(e => tradeLine(e, when)),
+    // Goods from deals made on earlier days.
+    ...arrived.filter(s => s.sent < day).map(s => `${goods(s.res, s.amount)} arrived from a trade.`)
+  ];
+  return lines.length ? card("trade", "⇄ Market", lines.map(l => `<p>${l}</p>`).join("")) : "";
+}
+
 // Shut until tapped. Its heading still says how the amount changed, and flags any loss.
 // The rows come in the order the rules apply them, each with the amount left after it:
 // orders are paid, raiders take, armies get home, production, upkeep, then the storage limit.
@@ -97,12 +151,15 @@ function resourceTable(r, army) {
     ...some("Spent on upgrades", units - r.spent),
     ...some("Spent on units", -units),
     ...some(`<span class="warn">Taken by raiders</span>`, -(r.taken || 0)),
+    ...some("Sent in trade", -(r.sent || 0)),
     ...some("Brought home", r.brought),
+    ...some("Trade goods arrived", r.goods),
     row("Production", r.made),
     ...some("Population upkeep", -(r.popAte || 0)),
     ...some("Unit upkeep", -(r.eaten || 0)),
     ...some(`<span class="warn">Lost, storage full</span>`, -r.lost)
-  ], ["Total", "", r.after]);
+  ], ["Total", "", r.after])
+    + (r.held ? `<p>${r.held} of it is on offer: you can't spend it, but raiders can take it.</p>` : "");
 }
 
 function resourceCard(r, army) {
@@ -133,6 +190,7 @@ const dayCards = (report, planning) =>
     // Once armies have gone, the battle and scout cards tell what they did.
     + (planning ? marchCards(report.departed || [], !tut) : "")
     + homeCards(report.returned || [], planning)
+    + (planning ? tradeOrders(report) : tradeCard(report))
     || `<p>${planning ? "Nothing planned yet. Tap a building or field to upgrade it, the barracks to train soldiers or the empty plot to build the Feat." : "A quiet day: no upgrades, training or marching."}</p>`)
   // The plan leaves resources out: the cards along the bottom show them.
   + (planning ? "" : "<hr>" + report.resources.map(r => resourceCard(r, report.army)).join(""));
@@ -143,10 +201,10 @@ function standingsHtml(rows) {
   const { place } = rows.find(r => r.seat === 0);
   const shared = rows.filter(r => r.place === place).length > 1;
   return `<div class="rank place${Math.min(place, 4)}"><small>${shared ? "Tied for" : "You placed"}</small><b>${ordinal(place)}</b></div>
-    <table class="standings"><tr><th>#</th><th>Town</th><th>Points</th><th>Defense</th><th>Pop.</th><th>Resources</th></tr>${rows.map(r =>
+    <table class="standings"><tr><th>#</th><th>Town</th><th>Points</th><th>Battle pts</th><th>Pop.</th><th>Resources</th></tr>${rows.map(r =>
       `<tr class="${r.seat === 0 ? "you" : ""}">${cells([r.place, r.seat === 0 ? `${r.alias}<small>You</small>` : r.alias,
-        `${r.score}<small>${r.feat} Feat + ${r.artifacts} <i class=i-artifact></i></small>`, r.defense, r.population, r.resources])}</tr>`).join("")}</table>
-    <p class="ties">Most points wins. Ties go to defense, then population, then resources.</p>`;
+        `${r.score}<small>${r.feat} Feat<br>${r.artifacts} <i class=i-artifact></i> ${r.might} <i class=i-might></i></small>`, r.battle, r.population, r.resources])}</tr>`).join("")}</table>
+    <p class="ties">Most points wins. Ties go to total battle points, then defense.</p>`;
 }
 
 function summaryHtml(report) {
@@ -160,20 +218,20 @@ function summaryHtml(report) {
 // ---------- Building and field panel ----------
 function panelCards(t) {
   const level = state.levels[t.id], target = level + queued(orders, t.id);
-  const { cost, maxed } = checkUpgrade(state, orders, t.id);
+  const { cost } = checkUpgrade(state, orders, t.id);
   return (target > level ? upgradeCard(t.id, level, target, true) : "")
-    + (maxed ? "" : card(`${lookOf(t)} next`, `Next ${unit(t)}: ${target} → ${target + 1}`,
-      changeTable(t, target, target + 1) + costTable("Cost", cost)));
+    + card(`${lookOf(t)} next`, `Next ${unit(t)}: ${target} → ${target + 1}`,
+      changeTable(t, target, target + 1) + costTable("Cost", cost));
 }
 
 // Buttons sit at the bottom of the panel. Messages go above them so they never move.
 function panelButtons(t) {
   const level = state.levels[t.id], target = level + queued(orders, t.id);
-  const { reason, maxed } = checkUpgrade(state, orders, t.id);
+  const { reason } = checkUpgrade(state, orders, t.id);
   const button = (text, data, off, look = "") =>
     `<button type="button" class="act ${look}" ${data} ${off ? "disabled" : ""}>${text}</button>`;
   const messages = reason ? [`${isFeat(t) ? "Feat" : "Upgrade"}: ${reason}`] : [];
-  const rows = `<div class="actRow">${button(maxed ? "Highest reached" : `<i class=i-hammer></i> ` + (isFeat(t) ? `Build stage ${target + 1}` : `Upgrade to ${target + 1}`), `data-upgrade="${t.id}"`, reason)}</div>`;
+  const rows = `<div class="actRow">${button(`<i class=i-hammer></i> ` + (isFeat(t) ? `Build stage ${target + 1}` : `Upgrade to ${target + 1}`), `data-upgrade="${t.id}"`, reason)}</div>`;
   return messages.map(m => `<p class="warn">${m}</p>`).join("") + rows;
 }
 
@@ -219,9 +277,11 @@ function attackWarning() {
   const tonight = incoming(match, 0).filter(a => a.arrive === state.day + 1);
   if (!tonight.length) return "";
   const names = tonight.map(a => match.towns[a.seat].alias).join(" and ");
-  const open = Object.entries(available(state, orders)).filter(([, n]) => n > 0).map(([r, n]) => `${n} ${r}`);
+  const open = Object.entries(stored(state, orders)).filter(([, n]) => n > 0).map(([r, n]) => `${n} ${r}`);
+  const offered = Object.keys(onOffer(state)).length || orders.offer || orders.accept.length
+    ? " That includes goods in your trades." : "";
   const held = state.artifacts ? ` If they come to conquer and win, they can take your ${state.artifacts === 1 ? "artifact" : "artifacts"}.` : "";
-  return `<strong>⚠️ ${names} attacks tonight</strong>${open.length ? `Raiders could take ${open.join(", ")}. Spend it or defend it.` : "You have no resources left to take."}${held} `;
+  return `<strong>⚠️ ${names} attacks tonight</strong>${open.length ? `Raiders could take ${open.join(", ")}. Spend it or defend it.${offered}` : "You have no resources left to take."}${held} `;
 }
 
 // ---------- Plan ----------
@@ -259,7 +319,7 @@ $("planRes").addEventListener("click", e => {
 
 // ---------- Opening and closing the panel ----------
 // The panel isn't a modal one, so that the bottom bar stays in use. This switches off what it covers.
-const behind = off => document.querySelector("header").inert = $("map").inert = $("mapButton").inert = $("alarm").inert = off;
+const behind = off => document.querySelector("header").inert = $("map").inert = $("mapButton").inert = $("marketButton").inert = $("alarm").inert = off;
 export function select(id) {
   if (id !== selected) $("panelText").scrollTop = 0;
   selected = id;
@@ -267,7 +327,7 @@ export function select(id) {
   document.querySelectorAll(".tile").forEach(el => el.classList.toggle("selected", el.dataset.id === id));
   if (!t) { behind(false); if ($("panel").open) $("panel").close(); return; }
   const level = state.levels[t.id];
-  $("panelTitle").textContent = isFeat(t) ? `The Feat: ${level} of ${featLimit()} stages` : `${t.name}, level ${level}`;
+  $("panelTitle").textContent = isFeat(t) ? `The Feat: ${count(level, "stage")}` : `${t.name}, level ${level}`;
   $("panelText").innerHTML = `<div class="hero"><img src="${isFeat(t) ? featArt(level) : ART[t.type]}" alt=""></div>`
     + (isFeat(t) ? panelCards(t) + detail(t) : detail(t) + panelCards(t));
   $("panelActions").innerHTML = panelButtons(t);
@@ -343,11 +403,16 @@ $("planBody").addEventListener("click", e => {
   const button = e.target.closest("button");
   // Anywhere on an order's card, except its ✕, opens the place to change it.
   const order = e.target.closest("[data-edit]");
-  if (order && (!button || button.classList.contains("edit")))
-    return order.dataset.edit === "march" ? openSend(+order.dataset.to, () => {}) : openTraining(order.dataset.kind);
+  if (order && (!button || button.classList.contains("edit"))) {
+    if (order.dataset.edit === "march") return openSend(+order.dataset.to, () => {});
+    if (order.dataset.edit === "market") { $("planBox").close(); return openMarket(); }
+    return openTraining(order.dataset.kind);
+  }
   if (!button) return;
-  const { train, unit: kind, cancel, unsend: to } = button.dataset;
-  if (train) orders[TRAINING[kind]]--;
+  const { train, unit: kind, cancel, unsend: to, untake: offer } = button.dataset;
+  if (button.dataset.unoffer !== undefined) orders.offer = null;
+  else if (offer !== undefined) untake(+offer);
+  else if (train) orders[TRAINING[kind]]--;
   else if (to !== undefined) unsend(+to);
   else if (cancel) orders.upgrades.splice(orders.upgrades.lastIndexOf(cancel), 1);
   render();

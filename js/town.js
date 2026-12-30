@@ -1,32 +1,33 @@
 // The town view with its top and bottom bars.
 import { CONFIG } from "./config.js";
-import { TILES, isFeat, unit, population, queued, storageCap, available, checkUpgrade, resolveTown, armySize, away, artifactsOwned, score, featCost, featLimit } from "./rules.js";
+import { TILES, isFeat, unit, population, queued, storageCap, available, onOffer, checkUpgrade, resolveTown, armySize, away, artifactsOwned, score, battleCost, battlePoints } from "./rules.js";
 import { incoming } from "./match.js";
 import { $, RESOURCES, ART, featArt, match, state, orders, reports, tut, save } from "./shared.js";
 import { select, showReport, renderPlan, showResource } from "./panels.js";
 import { openMap } from "./globe.js";
+import { renderMarket } from "./market.js";
 
 // ---------- Top bar, town and bottom bar ----------
-// What the next Feat stage that isn't ordered yet costs, and which of it is there.
-function needs() {
-  const stage = state.levels.featSite + queued(orders, "featSite");
-  if (stage >= featLimit()) return "";
-  const left = available(state, orders);
-  return `<p class="needs"><b>Next:</b>${Object.entries(featCost(stage + 1)).map(([r, n]) =>
-    `<span class="${left[r] >= n ? "met" : ""}" aria-label="${n} ${r}">${RESOURCES[r][0]}${n}</span>`).join("")}</p>`;
+// Where my points come from, and their total: the number everyone else sees.
+function pointsHtml() {
+  const built = state.levels.featSite;
+  const relics = artifactsOwned(state), might = battlePoints(state.battle);
+  const can = !checkUpgrade(state, orders, "featSite").reason;
+  const pill = (icon, points, label) => `<span>${icon}<b>${points}</b><em>★</em></span><small>${label}</small>`;
+  return `<div class="pills">
+      <button type="button" class="pill" id="featPill" aria-label="The Feat: ${built} points${can ? ", can build now" : ""}">${
+        pill(`<img src="${featArt(built)}" alt="">`, built, "Feat")}${can ? `<mark>▲</mark>` : ""}</button>
+      <div class="pill">${pill(`<i class=i-artifact></i>`, relics, "Artifacts")}</div>
+      <div class="pill">${pill(`<i class=i-might></i>`, might, `${battleCost(might + 1) - state.battle} to next`)}</div>
+    </div>
+    <p class="total"><span aria-hidden="true">★</span> ${score(state)}<span class="hidden"> points in all</span></p>`;
 }
 
 export function render() {
-  const built = state.levels.featSite, stages = featLimit(), held = artifactsOwned(state);
   $("day").textContent = `Day ${state.day} of ${CONFIG.days}`;
   const used = (state.day - 1) / (CONFIG.days - 1);   // green, then yellow, then red
   $("dayFill").style.cssText = `width:${state.day / CONFIG.days * 100}%;background:hsl(${120 * (1 - used)},72%,50%)`;
-  $("feat").innerHTML = `<div class="featInfo">
-    <h2><span>The Feat</span><span>${built} of ${stages}</span></h2>
-    <small>Your points: ${score(state)}${held ? ` <span class="points">(${built} Feat + ${held} <i class=i-artifact></i>)</span>` : ""}</small>
-    <div class="stages" aria-hidden="true">${Array.from({ length: stages }, (_, i) =>
-      `<span class="${i < built ? "done" : ""}"></span>`).join("")}</div>${needs()}</div>
-    <button type="button">${built < stages ? "Build" : "View"}</button>`;
+  $("points").innerHTML = pointsHtml();
 
   $("town").innerHTML = `` + TILES.filter(t => !tut || tut.show.includes(t.id)).map(t => {
     const level = state.levels[t.id], target = level + queued(orders, t.id);
@@ -43,10 +44,13 @@ export function render() {
   const width = n => Math.min(100, n / cap * 100);
   const columns = Object.entries(RESOURCES).map(([id, [icon, name]], i) => {
     const have = left[id];
+    // Goods on offer are in storage but can't be spent, so both numbers leave them out.
     const r = preview && preview.resources.find(x => x.res === id);
-    return `<button type="button" class="res" data-res="${id}" aria-label="${name}: ${have} of ${cap}${r ? `, tomorrow ${r.after}` : ""}. Show details"${preview ? "" : " disabled"}><span>${icon} ${have}</span>
-      <div class="bar${r && r.lost ? " full" : ""}">${r ? `<i class="soon" style="width:${width(Math.max(have, r.after))}%"></i>` : ""}<i style="width:${width(r ? Math.min(have, r.after) : have)}%"></i></div>
-      ${r ? `<small>Next day<br><span class="${r.lost || (id === "grain" && preview.army.deserted) ? "warn" : r.after < have ? "down" : ""}">${r.after >= have ? "+" : "−"}${Math.abs(r.after - have)} → ${r.after}${r.lost || (id === "grain" && preview.army.deserted) ? `<b class="flag" title="Warning">!</b>` : ""}</span></small>` : ""}</button>`;
+    const after = r && Math.max(0, r.after - r.held), aside = onOffer(state)[id] || 0;
+    return `<button type="button" class="res" data-res="${id}" aria-label="${name}: ${have} of ${cap}${aside ? `, ${aside} on offer` : ""}${r ? `, tomorrow ${after}` : ""}. Show details"${preview ? "" : " disabled"}><span>${icon} ${have}</span>
+      <div class="bar${r && r.lost ? " full" : ""}">${r ? `<i class="soon" style="width:${width(Math.max(have, after))}%"></i>` : ""}<i style="width:${width(r ? Math.min(have, after) : have)}%"></i></div>
+      ${aside ? `<small class="aside">${aside} on offer</small>` : ""}
+      ${r ? `<small>Next day<br><span class="${r.lost || (id === "grain" && preview.army.deserted) ? "warn" : after < have ? "down" : ""}">${after >= have ? "+" : "−"}${Math.abs(after - have)} → ${after}${r.lost || (id === "grain" && preview.army.deserted) ? `<b class="flag" title="Warning">!</b>` : ""}</span></small>` : ""}</button>`;
   }).join("");
   const pop = population(state.levels), popNext = pop + orders.upgrades.length;
   const trend = (now, then) => then === now ? now : `${now} → ${then}`;
@@ -68,6 +72,7 @@ export function render() {
   }
 
   renderPlan(preview, columns);
+  renderMarket(columns);
   save();
 }
 
@@ -113,7 +118,7 @@ map.addEventListener("click", e => {
   select(e.target.closest(".tile")?.dataset.id);   // tapping grass closes the panel
 });
 
-$("feat").addEventListener("click", e => { if (e.target.closest("button")) select("featSite"); });
+$("points").addEventListener("click", e => { if (e.target.closest("#featPill")) select("featSite"); });
 $("alarm").addEventListener("click", () => openMap(+$("alarm").dataset.site));
 $("bar").addEventListener("click", e => {
   if (e.target.closest("#reports")) return showReport(reports.length - 1);

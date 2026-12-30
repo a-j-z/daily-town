@@ -1,9 +1,9 @@
 // A match: every town resolved together, and the final standings. No screen code.
 import { CONFIG } from "./config.js";
-import { newState, startDay, endDay, population, armySize, artifactsOwned, score, defense, headcount, UNITS } from "./rules.js";
+import { newState, startDay, endDay, swapGoods, population, armySize, artifactsOwned, score, battlePoints, defense, headcount, UNITS } from "./rules.js";
 import { botTraits, botOrders } from "./bots.js";
-import { SITES, townSites, townSize } from "./map.js";
-import { fight, plunder } from "./combat.js";
+import { SITES, townSites, townSize, travelDays } from "./map.js";
+import { fight, credit, plunder } from "./combat.js";
 
 // A repeatable random number generator, so a seed always gives the same match.
 export function seededRandom(seed) {
@@ -40,13 +40,73 @@ export function newMatch(seed, strategies = [null, ...CONFIG.bots]) {
     const full = few + Math.floor(random() * (many - few + 1));
     return { artifacts: 0, guards: full, full };
   });
-  // The artifacts, each at its own empty site.
+  // The artifacts, each dropped on any empty site: a site can get more than one.
   const empty = SITES.map((_, site) => site).filter(site => sites[site]);
-  for (let i = 0; i < CONFIG.artifacts.count; i++) {
-    const [site] = empty.splice(Math.floor(random() * empty.length), 1);
-    guards[site].artifacts = 1;
+  for (let i = 0; i < CONFIG.artifacts.count; i++) guards[empty[Math.floor(random() * empty.length)]].artifacts++;
+  // best: the most points yet. offers: those still open, {id, seat, day, give, amount, want, ask}.
+  return { seed, day: CONFIG.start.day, over: false, best: 0, offers: [], lastOffer: 0, towns, sites, guards };
+}
+
+// ---------- Trade ----------
+const between = (match, a, b) => travelDays(match.towns[a].state.site, match.towns[b].state.site);
+
+// The offers a town can take, nearest first. It sees what each gives, asks and how far it is, never
+// whose it is.
+export const market = (match, seat) => match.offers.filter(o => o.seat !== seat)
+  .map(({ id, give, amount, want, ask, seat: from }) => ({ id, give, amount, want, ask, days: between(match, from, seat) }))
+  .sort((a, b) => a.days - b.days || a.id - b.id);
+
+// A town's own open offers, and how many days each can still be taken, counting today.
+export const myOffers = (match, seat) => match.offers.filter(o => o.seat === seat)
+  .map(({ id, give, amount, want, ask, day }) => ({ id, give, amount, want, ask, left: day + CONFIG.trade.days + 1 - match.day }));
+
+// Settles the offers once the fighting is over, when both sides have what raiders left them. A deal
+// goes through as far as it can: both sides shrink together. Changes `days`; returns what is open.
+function deal(match, days, seed) {
+  const over = match.day >= CONFIG.days;
+  const open = [];
+  let lastOffer = match.lastOffer;
+  for (const offer of match.offers) {
+    const { id, give, amount, want, ask } = offer;
+    const seller = days[offer.seat];
+    const terms = { id, give, amount, want, ask };
+    const has = (day, res) => Math.max(0, day.next.resources[res]);
+    const last = over || match.day - offer.day >= CONFIG.trade.days;
+    // The closer town goes first, then a seeded draw.
+    const random = seededRandom(seed ^ Math.imul(id, 2654435761));
+    const takers = days.flatMap(day => day.accepted.accept.filter(o => o.id === id).map(o => ({ day, far: o.days, draw: random() })))
+      .sort((a, b) => a.far - b.far || a.draw - b.draw);
+    let done = false;
+    for (const { day: buyer, far } of takers) {
+      if (done) { buyer.trade.push({ kind: "missed", ...terms }); continue; }
+      const supply = Math.min(amount, has(seller, give));
+      const goods = Math.min(supply, Math.floor(has(buyer, want) * amount / ask));
+      const price = Math.min(has(buyer, want), Math.round(goods * ask / amount));
+      if (!supply) {   // nothing left to sell, so the offer is off
+        buyer.trade.push({ kind: "off", ...terms, mine: false });
+        seller.trade.push({ kind: "off", ...terms, mine: true });
+        done = true;
+      } else if (!goods || !price) {   // nothing left to pay with, so the next in line gets a turn
+        buyer.trade.push({ kind: "unpaid", ...terms, mine: true });
+        seller.trade.push({ kind: "unpaid", ...terms, mine: false, open: !last });
+      } else {
+        const arrive = match.day + far;
+        swapGoods(seller, { res: give, amount: goods }, { res: want, amount: price, arrive });
+        swapGoods(buyer, { res: want, amount: price }, { res: give, amount: goods, arrive });
+        // `short` is whose goods ran low, if the deal is smaller than the offer.
+        const cut = goods < amount ? (goods < supply ? "buyer" : "seller") : null;
+        const deal = { ...terms, goods, price, arrive };
+        seller.trade.push({ kind: "sold", ...deal, short: cut && (cut === "seller" ? "me" : "them") });
+        buyer.trade.push({ kind: "bought", ...deal, short: cut && (cut === "buyer" ? "me" : "them") });
+        done = true;
+      }
+    }
+    if (done) continue;
+    if (!last) open.push(offer);
+    else if (!takers.length) seller.trade.push({ kind: "expired", ...terms });
   }
-  return { seed, day: CONFIG.start.day, over: false, best: 0, towns, sites, guards };   // best: the most points yet
+  days.forEach((day, seat) => day.accepted.offer && !over && open.push({ id: ++lastOffer, seat, day: match.day, ...day.accepted.offer }));
+  return { offers: open, lastOffer };
 }
 
 // The armies due today meet at their targets. Changes `days`, `sites` and `guards`, and returns
@@ -106,6 +166,8 @@ function battle(site, holder, fighting, days, sites, guards) {
   if (home) sides.unshift({ seat: holder, role: "defend", soldiers: home.next.soldiers, scouts: home.next.scouts });
   if (post?.guards) sides.unshift({ seat: null, role: "defend", soldiers: post.guards, scouts: 0, overrun: CONFIG.guards.overrun });
   const fought = fight(sides);
+  const won = credit(fought, s => s.seat !== null || CONFIG.battle.guards);
+  fought.forEach((s, i) => { if (s.seat !== null) days[s.seat].next.battle += won[i]; });
   const defender = fought[0].role === "defend" ? fought[0] : null;
   const carry = side => UNITS.reduce((sum, k) => sum + side.left[k] * CONFIG.units[k].carry, 0);
 
@@ -143,7 +205,7 @@ function battle(site, holder, fighting, days, sites, guards) {
   });
   return {
     site, town: holder, held,
-    sides: fought.map(s => ({ seat: s.seat, role: s.role, soldiers: s.soldiers, scouts: s.scouts,
+    sides: fought.map((s, i) => ({ seat: s.seat, role: s.role, earned: s.seat === null ? 0 : won[i], soldiers: s.soldiers, scouts: s.scouts,
       lost: Object.fromEntries(UNITS.map(k => [k, s[k] - s.left[k]])), strength: s.strength,
       spotted: !!s.spotted, took: s.took || null, artifacts: s === winner ? taken : 0,
       home: s.army ? s.army.home : null }))
@@ -182,13 +244,19 @@ function scoreNews(best, towns) {
 }
 
 // All players' orders, one per seat, resolve at once. The old match is left unchanged.
-// Nothing here is random yet: the seed is for the draws that later phases need.
+// The seed only draws between two towns as close as each other who take the same offer.
 export function resolveDay(match, orders, seed = match.seed) {
   if (match.over) return { match, reports: null, standings: null };
-  const days = match.towns.map((town, seat) => startDay(town.state, orders[seat] || { upgrades: [], train: 0 }));
+  const days = match.towns.map((town, seat) => {
+    const own = orders[seat] || { upgrades: [], train: 0 };
+    // An offer is taken on the terms it was posted with, whatever the order says.
+    const accept = market(match, seat).filter(o => own.accept?.some(a => a.id === o.id));
+    return startDay(town.state, { ...own, accept });
+  });
   const sites = match.sites.map(s => s && { ...s });
   const guards = match.guards.map(g => g && { ...g });
   const { battles, scouting } = arrivals(match, days, sites, guards);
+  const trading = deal(match, days, seed);
   const results = days.map(endDay);
   const { perDay, max } = CONFIG.siteResources;
   sites.forEach(s => s && Object.keys(s).forEach(r => s[r] = Math.min(max, s[r] + perDay)));
@@ -196,7 +264,7 @@ export function resolveDay(match, orders, seed = match.seed) {
 
   const over = match.day >= CONFIG.days;
   const next = {
-    ...match, seed, sites, guards,
+    ...match, ...trading, seed, sites, guards,
     day: over ? match.day : match.day + 1,
     over,
     towns: match.towns.map((town, seat) => {
@@ -218,7 +286,10 @@ export function resolveDay(match, orders, seed = match.seed) {
         if (found.artifacts !== undefined) note(site, { relics:
           { day: match.day + 1, artifacts: found.artifacts, guards: found.town === null ? found.guards : null } });
       });
-      return { ...town, seen, state: results[seat].state };
+      // What each town has set aside follows from the offers still open.
+      const holds = trading.offers.filter(o => o.seat === seat)
+        .map(o => ({ res: o.give, amount: o.amount, until: o.day + CONFIG.trade.days }));
+      return { ...town, seen, state: { ...results[seat].state, holds } };
     })
   };
   const news = scoreNews(match.best, next.towns);
@@ -239,6 +310,8 @@ export const botView = (match, seat) => ({
   town: match.towns[seat].state,
   towns: mapView(match),
   incoming: incoming(match, seat),
+  market: market(match, seat),
+  offers: myOffers(match, seat),
   seen: match.towns[seat].seen
 });
 
@@ -257,7 +330,7 @@ export const mapView = match => match.towns.map(({ alias, state }, seat) => ({
 }));
 
 // Best first. Towns equal on every count share a place.
-const TIE_BREAKS = ["score", "defense", "population", "resources"];
+const TIE_BREAKS = ["score", "battle", "defense", "population", "resources"];
 const compare = (a, b) => {
   const key = TIE_BREAKS.find(k => a[k] !== b[k]);
   return key ? b[key] - a[key] : 0;
@@ -269,6 +342,8 @@ export function standings(match) {
     score: score(state),
     feat: state.levels.featSite,
     artifacts: artifactsOwned(state),
+    might: battlePoints(state.battle),   // game points from battle
+    battle: state.battle,               // all the battle points earned
     defense: defense(state),
     army: armySize(state),
     population: population(state.levels),

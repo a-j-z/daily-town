@@ -250,7 +250,7 @@ export function battleCard(battle, sent) {
     // Why an artifact that was there to be seen stayed behind.
     const behind = !battle.left || !survivors.soldiers ? ""
       : survivors.soldiers < CARRIERS * (me.artifacts + 1)
-        ? `Too few survived to carry ${me.artifacts ? "more artifacts" : "the artifact"}: each needs ${CARRIERS} soldiers. `
+        ? `Too few survived to carry ${me.artifacts ? "more artifacts" : "an artifact"}: each needs ${CARRIERS} soldiers. `
         : "You couldn't claim the artifact over the other army there. ";
     spoils = (battle.town !== null && !others.some(headcount) ? "Nobody was home to defend it. " : "")
       + (!headcount(survivors) ? `None of your ${spies ? "scouts" : "army"} survived.`
@@ -270,5 +270,7 @@ export function battleCard(battle, sent) {
     (fought || defending ? table(["Army", ...kinds.map(k => NAMES[k]), ...(mixed ? [] : ["Lost"]), "Strength"], rows)
       + `<p class="note">A soldier's strength is ${soldier.defense} at home and ${soldier.attack} away.${guards ? " Guards count as soldiers at home." : ""}${mixed ? ` A scout's is ${scout.attack}. Red numbers are losses.` : ""}</p>` : "")
     + (fought || defending ? `<p><strong>Why:</strong> ${why(battle, me, others)}${defending && sent ? ` The ${units(sent)} you sent out had already left.` : ""}</p>` : "")
-    + `<p>${spoils}</p>`);
+    + `<p>${spoils}</p>`
+    + (me.earned ? `<p><i class=i-might></i> You earned <strong>${me.earned} battle points</strong>.</p>`
+      : guards && headcount(guards.lost) && !CONFIG.battle.guards ? `<p class="note">Guards are worth no battle points. Only rival towns' units are.</p>` : ""));
 }

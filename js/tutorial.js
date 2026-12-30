@@ -1,6 +1,6 @@
 // The welcome panel, reset and the hands-on tutorial.
 import { CONFIG } from "./config.js";
-import { TILES, newState, produced, storageCap, queued, available } from "./rules.js";
+import { TILES, newState, produced, storageCap, queued, available, battleCost } from "./rules.js";
 import { $, ART, match, state, orders, reports, tut, setTown, setMatch, startNewMatch, setSeenHelp, setTut, save } from "./shared.js";
 import { render, place, pan } from "./town.js";
 import { select, selected } from "./panels.js";
@@ -9,8 +9,9 @@ import { select, selected } from "./panels.js";
 export function showHelp() {
   const tip = (icon, text) => `<div class="tip">${icon}<p>${text}</p></div>`;
   $("helpBody").innerHTML = `<div class="hero"><img src="${ART.feat3}" alt=""></div>`
-    + tip(`<i class=i-hammer></i>`, `<strong>Build the greatest architectural feat.</strong> Each stage is a point, and so is each artifact you hold. The most points after ${CONFIG.days} days wins.`)
-    + tip(`<i class=i-soldier></i>`, `<strong>Beat ${CONFIG.bots.length} rival towns.</strong> Everyone can see each other's points. Ties go to the strongest defense, then population and resources.`)
+    + tip(`<i class=i-hammer></i>`, `<strong>Earn the most points in ${CONFIG.days} days.</strong> Each stage of your architectural feat is a point, and so is each artifact you hold.`)
+    + tip(`<i class=i-might></i>`, `<strong>Battles earn points too.</strong> Each rival unit you kill, attacking or defending, is worth its strength in battle points. ${battleCost(1)} of them make your first point, and each point after takes more.`)
+    + tip(`<i class=i-soldier></i>`, `<strong>Beat ${CONFIG.bots.length} rival towns.</strong> Everyone can see each other's points. Ties go to whoever has earned the most battle points.`)
     + tip(`<i class=i-artifact></i>`, `Guards keep <strong>artifacts</strong> on empty sites: ${CONFIG.scouting.artifacts} scouts can find one, then a conquering army takes it. Rivals can take yours.`)
     + `<div class="key"><i class=i-moon></i><p><strong>Your orders happen on the next day.</strong> Make your choices, tap <b class="chip planChip">Plan</b> to check them, then tap <b class="chip nextChip">Next day</b>.</p></div>`
     + tip(`<img src="${ART.townCenter}" alt="">`, `Tap any tile in town to see what it does and how to upgrade it. A green level ▲ can be upgraded now, a red one can't. Soldiers are trained at the barracks.`)
@@ -77,9 +78,9 @@ const STEPS = [
     text: () => `This is where soldiers are trained. Each costs resources once, then eats ${CONFIG.units.soldiers.upkeep} grain every day. Tap <b>+1</b>.` },
   { part: 4, allow: "#close", done: closed("panel"),
     text: () => `Every building and field level also adds a person who eats ${CONFIG.populationUpkeep} grain a day. <i class=i-grain></i> Farms grow grain. If it runs out, soldiers leave. Tap <b>×</b>.` },
-  { part: 5, show: TILES.map(t => t.id), allow: "#feat button", done: opened("featSite"),
-    text: () => `<b>Your goal:</b> the most points after ${CONFIG.days} days. Each Feat stage is one. Tap <b>Build</b>.` },
-  { part: 5, allow: "#close", done: closed("panel"), text: () => "Each stage costs twice the one before, and later ones need bigger storage. Artifacts are points too. Tap <b>×</b>." },
+  { part: 5, show: TILES.map(t => t.id), allow: "#featPill", done: opened("featSite"),
+    text: () => `<b>Your goal:</b> the most points after ${CONFIG.days} days. Each Feat stage is one. Tap the yellow <b>Feat</b> button.` },
+  { part: 5, allow: "#close", done: closed("panel"), text: () => "Each stage costs twice the one before, and later ones need bigger storage. Artifacts and battles earn points too. Tap <b>×</b>." },
   { part: 5, next: "Start the real game",
     text: () => `${CONFIG.bots.length} rival towns are building too. Can you finish with the most points? Remember: <b>Plan</b>, then <b>Next day</b>.` }
 ];
@@ -134,7 +135,7 @@ function endTutorial() {
   setMatch(match, real.orders);
   reports.length = 0;
   reports.push(...real.reports);
-  ["panel", "planBox", "reportBox"].forEach(id => $(id).close());
+  ["panel", "planBox", "reportBox", "marketBox"].forEach(id => $(id).close());
   document.body.classList.remove("tut", "featOn");
   document.querySelectorAll(".glow").forEach(el => el.classList.remove("glow"));
   $("coach").innerHTML = "";

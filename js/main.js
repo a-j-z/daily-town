@@ -7,6 +7,7 @@ import { showReport } from "./panels.js";
 import { showHelp } from "./tutorial.js";
 import "./globe.js";
 import "./march.js";
+import "./market.js";
 
 // ---------- Next day ----------
 // Resolves the whole match and returns my report. The tutorial has only its practice town.
